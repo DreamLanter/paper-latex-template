@@ -1,0 +1,156 @@
+% !TEX program = xelatex
+% !TEX root = main.tex
+% !BIB program = biber
+%==============================================================================
+% main.tex
+% 《青年优秀论文发布会》论文 LaTeX 主模板（XeLaTeX + Biber 编译）
+%
+% 常用类选项（在下方 \documentclass[...]{youthpaper} 中按需增删）：
+%   zerointro / oneintro  : 一级标题从“0 引言”开始（默认）或从“1”开始
+%   notoc / toc           : 不显示目录页（默认）或开启独立目录页
+%   refcenter / refleft   : “参考文献：”居中（默认，符合原模板红字批注）或左对齐
+%   nobibdoi / bibdoi     : 隐藏（默认）或显示参考文献 DOI 与 URL
+%   winfonts / fandolfonts: 强制使用 Windows 字体或 TeX Live Fandol 字体（默认自动检测）
+%==============================================================================
+\documentclass[zerointro,notoc,refcenter,nobibdoi]{youthpaper}
+
+\addbibresource{references.bib}
+
+%==============================================================================
+% 【需根据学校 / 会议 / 期刊要求补充或修改的字段】
+%==============================================================================
+% 1. 页眉文字（原模板为“工程院青年优秀论文交流”，请按会议或期刊要求修改）
+\paperrunningheader{工程院青年优秀论文交流}
+
+% 2. 论文题目（小二号黑体加粗居中）
+\papertitle{我国IT企业技术获取模式与企业绩效的关系研究}
+
+% 3. 作者姓名（小四号仿宋居中；两字姓名间用 \hspace{0.5em} 保留空隙；多作者间用逗号或空格分隔）
+\paperauthor{张\hspace{0.5em}三}
+
+% 4. 作者单位、专业、学号（小五号楷体居中；投稿期刊时通常需删去学号并补充城市与邮编）
+\paperaffiliation{}
+
+% 5. 【可选字段】以下字段原 Word 模板未包含，如学校或期刊要求可取消注释并填写：
+% \paperentitle{Research on the Relationship between Technology Acquisition Modes and Firm Performance in China's IT Industry}
+% \paperenauthor{ZHANG San}
+% \paperenaffiliation{(1. School of Management, Harbin Institute of Technology, Harbin 150001, China)}
+% \paperclc{F273.1}                   % 中图分类号
+% \paperdoccode{A}                    % 文献标志码
+% \paperfunding{基金项目：国家自然科学基金项目（xxxxxxx）。作者简介：张三（1998—），男，博士研究生，研究方向为技术创新管理。通信作者邮箱：xxx@example.edu.cn。}
+
+\begin{document}
+
+%------------------------------------------------------------------------------
+% 标题、作者、单位（以及可选首页脚注）
+%------------------------------------------------------------------------------
+\makepapertitle
+
+%------------------------------------------------------------------------------
+% 中文摘要与关键词（原模板必备）
+%------------------------------------------------------------------------------
+\begin{cnabstract}
+技术获取模式是企业技术战略的重要组分，对企业竞争力及可持续发展具有深远影响。本文以我国的IT企业为研究对象，将技术的获取模式按照企业研发力量的参与程度划分为内部研发、合作研发和外部购买，通过问卷调查分析企业技术获取模式的选择对企业绩效产生的影响。
+\end{cnabstract}
+
+\cnkeywords{技术获取；技术战略；新产品开发；IT产业}
+
+% 【可选】中图分类号与英文摘要/关键词（若不需要保持注释或留空即可）
+% \makeclcline
+% \makeenfrontmatter
+% \begin{enabstract}
+% Technology acquisition mode is an important component of corporate technology strategy...
+% \end{enabstract}
+% \enkeywords{technology acquisition; technology strategy; new product development; IT industry}
+
+% 【可选】目录：当类选项启用 toc 时自动插入目录页（也可手动调用 \tableofcontents）
+\makepapertoc
+
+%------------------------------------------------------------------------------
+% 正文部分
+%------------------------------------------------------------------------------
+\section{引言}
+
+当今世界，全球的竞争越来越体现在经济和科技实力的竞争，而技术创新则日益成为促进经济增长和提高科技竞争力的关键\cite{artzner1997}。技术获取模式作为企业技术战略的重要一环，对企业长远发展意义重大。
+
+\section{技术获取的相关研究回顾}
+
+\subsection{技术获取模式的分类研究}
+
+\subsubsection{技术获取模式的分类}
+
+中外学者对于技术的获取模式有不同的分类方法。Dussauge 和 Hart 曾将技术获取模式划分为内部研发、合资公司、外部契约研发、技术授权、直接购买最终产品五种形式\cite{cui2005,dussauge1992}。其余理论分析、综述方法与实践案例可分别参见文献\parencite{li1998,zhong1996,xie1998}。
+
+%------------------------------------------------------------------------------
+% 公式示例（变量斜体，函数如 max、ln、sin()、s.t. 等正体）
+%------------------------------------------------------------------------------
+在构建优化模型时，公式中的变量一律使用斜体，函数名如 $\max$、$\ln$、$\sin(\cdot)$、$\st$（由模板内置宏 \verb|\st| 生成正体 \texttt{s.t.}）等一律使用正体，如式~\eqref{eq:demo} 所示：
+\begin{equation}
+  \max_{x_i} \quad \ln\bigl(1 + A \sin(x_i)\bigr) \qquad \st \quad F(x_i) \le P_1
+  \label{eq:demo}
+\end{equation}
+
+%------------------------------------------------------------------------------
+% 三线表示例（表题置顶：六号黑体加粗居中；表内：六号宋体；表注与资料来源：六号宋体）
+%------------------------------------------------------------------------------
+\begin{table}[htbp]
+  \caption{技术获取模式分类}
+  \label{tab:classification}
+  \begin{yptablebody}
+    \begin{tabularx}{\linewidth}{c>{\centering\arraybackslash}X>{\centering\arraybackslash}X>{\centering\arraybackslash}X>{\centering\arraybackslash}X>{\centering\arraybackslash}X>{\centering\arraybackslash}X>{\centering\arraybackslash}X}
+      \toprule
+      \textbf{年度} & & & & & & & \\
+      \midrule
+      \textbf{变量} & \textbf{\textit{A}} & \textbf{\textit{F}} & 示例列1 & 示例列2 & 示例列3 & 示例列4 & 示例列5 \\
+      \textbf{变量} & \textbf{\textit{A}} & \textbf{\textit{F}} & 0.85 & 0.92 & 0.78 & 0.88 & 0.91 \\
+      \bottomrule
+    \end{tabularx}
+    \tablenote{此处填写表格注释说明内容（六号宋体）。}
+    \tablesource{此处填写资料来源说明（六号宋体）。}
+  \end{yptablebody}
+\end{table}
+
+%------------------------------------------------------------------------------
+% 插图示例（图题置底：六号黑体加粗居中；图中文字：六号宋体，变量斜体）
+% 注：以下用 TikZ 绘制原 Word 模板中的供求曲线示意图；实际写作时可替换为：
+%     \includegraphics[width=0.65\linewidth]{figures/your_fig.pdf}
+%------------------------------------------------------------------------------
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[>=stealth, font=\zihao{6}\songti]
+    % 坐标轴
+    \draw[->] (0,0) -- (5.2,0);
+    \draw[->] (0,0) -- (0,3.2);
+    % 曲线（复刻原模板三条曲线：S2 与两条需求线）
+    \draw[thick] (0.5,2.7) .. controls (1.3,1.3) and (2.2,0.8) .. (4.2,0.45);
+    \draw[thick] (1.6,0.45) .. controls (2.5,0.6) and (3.4,1.2) .. (4.4,2.5)
+      node[right] {$S_2$};
+    \draw[thick] (1.6,1.1) .. controls (2.5,1.25) and (3.4,1.75) .. (4.5,2.7);
+    % 水平虚线标注 P1, P2
+    \draw[dashed, blue] (0,1.75) -- (2.95,1.75);
+    \draw[dashed, blue] (0,1.05) -- (3.15,1.05);
+    \node[left] at (0,1.75) {$P_1$};
+    \node[left] at (0,1.05) {$P_2$};
+    % 底部标注
+    \node[below] at (2.6,-0.15) {产业供求};
+  \end{tikzpicture}
+  \caption{企业同质性条件下企业自由的进入和扩张导致租金的耗散}
+  \label{fig:rent-dissipation}
+\end{figure}
+
+%------------------------------------------------------------------------------
+% 参考文献（自动由 references.bib 生成；文中出现的引用均会在此列出）
+%------------------------------------------------------------------------------
+\printbibliography
+
+%------------------------------------------------------------------------------
+% 【可选】附录部分（原 Word 模板未含，按正文标题层级与图表编号规则补全）
+% 若论文包含附录，取消下方注释即可使用：
+%------------------------------------------------------------------------------
+% \appendix
+% \section{调查问卷及指标体系}
+% \subsection{主要测量题项}
+% \subsubsection{技术获取模式题项说明}
+% 附录正文采用五号宋体，公式、表格与插图自动按 \texttt{A1, A2, ...} 编号。
+
+\end{document}

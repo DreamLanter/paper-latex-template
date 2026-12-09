@@ -1,0 +1,6 @@
+# latexmk 配置文件：一键使用 XeLaTeX + Biber 编译
+$pdf_mode = 5;
+$xelatex = 'xelatex -interaction=nonstopmode -file-line-error -synctex=1 %O %S';
+$biber = 'biber %O %S';
+$bibtex_use = 2;
+$clean_ext = 'bbl bcf blg run.xml synctex.gz nav snm vrb xdv';
