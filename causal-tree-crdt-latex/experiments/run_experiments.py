@@ -2,22 +2,25 @@
 
 Runs four deterministic verification and benchmark workloads:
 0. Minimal semantic counterexamples (concurrent delete + insert / replacement / clock skew)
-   and missing-precursor validation rejection checks.
+   and invariant validation rejection checks (missing precursor, causal timestamp, per-site timestamp).
 1. Multi-topology, partition, out-of-order, and duplicate-delivery convergence fuzz suite
-   plus CvRDT algebraic law checks (idempotence, commutativity, associativity) and
-   baseline vs indexed merge equivalence.
-2. Time-scaling benchmarks:
-   (a) Divergent two-replica merge: baseline O(W*c)/O(W^2) vs indexed O(W log W)
-   (b) Single-atom insert_local O(N), update_cache O(N), char_index_for_atom O(V),
-       and paste replace_range O(k * (N + k)).
-3. Serialization size & long-horizon tombstone accumulation study comparing:
-   plain UTF-8 visible text, compact Varint+1B-enum, mapped fixed-width binary,
-   and unmapped UUID baseline.
+   plus CvRDT algebraic law checks (idempotence, commutativity, associativity) using
+   canonical global atom sequence equivalence across baseline, hash-ablation, and indexed merges.
+2. Time-scaling benchmarks (warmup + multi-replicate median/IQR + phase breakdown):
+   (a) Divergent two-replica merge: naive linear O(W^3), hash-position ablation O(W^2),
+       and binary-lifting indexed O(W log W), plus phase breakdown with cross-revision remapping.
+   (b) Pure kernel InsertLocal O(N), end-to-end single-char edit O(N), update_cache O(N),
+       char_index_for_atom O(V), and batch paste/replace O((k + l_del) * (N + k + l_del)).
+3. Serialization size (S=5 sites, unified UTF-8 framing) & long-horizon tombstone accumulation study
+   reporting both pure delete tombstone ratio and non-visible history ratio.
 """
 
 from __future__ import annotations
 
+import gc
 import json
+import os
+import platform
 import random
 import statistics
 import time
@@ -31,11 +34,49 @@ from causal_tree import (
     CausalTree,
     CausalTreeString,
     ValidationError,
+    Weave,
+    canonical_global_atoms,
     decode_compact_varint,
     encode_compact_varint,
     encode_mapped_fixed,
     encode_unmapped_uuid_fixed,
 )
+
+
+def _collect_env_metadata() -> Dict[str, object]:
+    cpu_model = platform.processor() or "unknown"
+    cpuinfo = Path("/proc/cpuinfo")
+    if cpuinfo.exists():
+        for line in cpuinfo.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.lower().startswith("model name"):
+                cpu_model = line.split(":", 1)[1].strip()
+                break
+    return {
+        "python_version": platform.python_version(),
+        "os": f"{platform.system()} {platform.release()}",
+        "machine": platform.machine(),
+        "cpu_model": cpu_model,
+        "cpu_count": os.cpu_count(),
+        "timer": "time.perf_counter",
+        "gc_enabled": gc.isenabled(),
+    }
+
+
+def _summarize_samples(samples: List[float], digits: int = 3) -> Dict[str, float]:
+    n = len(samples)
+    med = statistics.median(samples)
+    if n >= 4:
+        q25, _, q75 = statistics.quantiles(samples, n=4)
+        iqr = q75 - q25
+    else:
+        iqr = max(samples) - min(samples)
+    return {
+        "n": n,
+        "median": round(med, digits),
+        "iqr": round(iqr, digits),
+        "mean": round(statistics.mean(samples), digits),
+        "std": round(statistics.stdev(samples), digits) if n > 1 else 0.0,
+    }
 
 
 def make_uuid(idx: int) -> str:
@@ -177,6 +218,23 @@ def verify_minimal_counterexamples() -> Dict[str, object]:
         missing_rejected = True
         missing_msg = str(exc)
 
+    # Example E: Negative tests - causal timestamp <= parent and per-site non-monotonic timestamp
+    local_ts_rejected = False
+    try:
+        bad_weave = Weave(owner=1)
+        bad_weave.insert_local(Atom(1, 0, 0, 0, 1, AtomValue.insert("x")))
+    except ValidationError:
+        local_ts_rejected = True
+
+    per_site_ts_rejected = False
+    try:
+        bad_site_weave = Weave(owner=1)
+        bad_site_weave.insert_local(Atom(1, 0, 0, 0, 5, AtomValue.delete()))
+        bad_site_weave.insert_local(Atom(1, 0, 1, 0, 5, AtomValue.insert("x")))
+        bad_site_weave.validate()
+    except ValidationError:
+        per_site_ts_rejected = True
+
     return {
         "example_a": {
             "site1_view": r1_view,
@@ -198,6 +256,8 @@ def verify_minimal_counterexamples() -> Dict[str, object]:
         },
         "missing_precursor_rejected": missing_rejected,
         "missing_precursor_error": missing_msg,
+        "causal_timestamp_rejected": local_ts_rejected,
+        "per_site_timestamp_rejected": per_site_ts_rejected,
     }
 
 
@@ -320,8 +380,8 @@ def run_convergence_fuzz_suite() -> Dict[str, object]:
                 for _ in range(deliver_count):
                     idx = rng.randrange(len(in_flight))
                     dst, pkt = in_flight.pop(idx)
-                    use_indexed = (total_merges % 2 == 1)
-                    nodes[dst].integrate(pkt, indexed=use_indexed, validate_inputs=True)
+                    merge_mode = ("baseline", "hash", "indexed")[total_merges % 3]
+                    nodes[dst].integrate(pkt, mode=merge_mode, validate_inputs=True)
                     wrappers[dst].invalidate_cache()
                     total_merges += 1
                     topo_merges += 1
@@ -329,51 +389,64 @@ def run_convergence_fuzz_suite() -> Dict[str, object]:
             # Flush remaining in-flight messages out-of-order
             rng.shuffle(in_flight)
             for dst, pkt in in_flight:
-                nodes[dst].integrate(pkt, indexed=(total_merges % 2 == 1), validate_inputs=True)
+                merge_mode = ("baseline", "hash", "indexed")[total_merges % 3]
+                nodes[dst].integrate(pkt, mode=merge_mode, validate_inputs=True)
                 wrappers[dst].invalidate_cache()
                 total_merges += 1
                 topo_merges += 1
             in_flight.clear()
 
-            # Sample algebraic laws (idempotence, commutativity, associativity, baseline==indexed)
+            # Sample algebraic laws (full canonical global atom sequence + active weft equivalence)
             a, b, c = nodes[0].copy(), nodes[1].copy(), nodes[2 % n_sites].copy()
             # Idempotence
             idem = a.copy()
-            idem.integrate(a, indexed=True)
+            idem.integrate(a, mode="indexed")
             topo_alg_tot += 1
             algebraic_checks += 1
-            if CausalTreeString(idem).visible_text() != CausalTreeString(a).visible_text():
+            if (
+                canonical_global_atoms(idem) != canonical_global_atoms(a)
+                or idem.active_absolute_weft() != a.active_absolute_weft()
+            ):
                 algebraic_failures += 1
             else:
                 topo_alg_ok += 1
 
-            # Commutativity + baseline == indexed
+            # Commutativity + baseline == hash == indexed
             ab_base = a.copy()
-            ab_base.integrate(b, indexed=False)
+            ab_base.integrate(b, mode="baseline")
+            ab_hash = a.copy()
+            ab_hash.integrate(b, mode="hash")
             ab_idx = a.copy()
-            ab_idx.integrate(b, indexed=True)
+            ab_idx.integrate(b, mode="indexed")
             ba_idx = b.copy()
-            ba_idx.integrate(a, indexed=True)
-            t_ab_base = CausalTreeString(ab_base).visible_text()
-            t_ab_idx = CausalTreeString(ab_idx).visible_text()
-            t_ba_idx = CausalTreeString(ba_idx).visible_text()
+            ba_idx.integrate(a, mode="indexed")
+            seq_ab_base = canonical_global_atoms(ab_base)
+            seq_ab_hash = canonical_global_atoms(ab_hash)
+            seq_ab_idx = canonical_global_atoms(ab_idx)
+            seq_ba_idx = canonical_global_atoms(ba_idx)
             topo_alg_tot += 1
             algebraic_checks += 1
-            if not (t_ab_base == t_ab_idx == t_ba_idx) or ab_base.absolute_weft() != ab_idx.absolute_weft():
+            if (
+                not (seq_ab_base == seq_ab_hash == seq_ab_idx == seq_ba_idx)
+                or ab_base.active_absolute_weft() != ab_idx.active_absolute_weft()
+            ):
                 algebraic_failures += 1
             else:
                 topo_alg_ok += 1
 
             # Associativity
             abc_1 = ab_idx.copy()
-            abc_1.integrate(c, indexed=True)
-            bc_idx = b.copy()
-            bc_idx.integrate(c, indexed=False)
+            abc_1.integrate(c, mode="indexed")
+            bc_hash = b.copy()
+            bc_hash.integrate(c, mode="hash")
             abc_2 = a.copy()
-            abc_2.integrate(bc_idx, indexed=True)
+            abc_2.integrate(bc_hash, mode="indexed")
             topo_alg_tot += 1
             algebraic_checks += 1
-            if CausalTreeString(abc_1).visible_text() != CausalTreeString(abc_2).visible_text():
+            if (
+                canonical_global_atoms(abc_1) != canonical_global_atoms(abc_2)
+                or abc_1.active_absolute_weft() != abc_2.active_absolute_weft()
+            ):
                 algebraic_failures += 1
             else:
                 topo_alg_ok += 1
@@ -386,17 +459,18 @@ def run_convergence_fuzz_suite() -> Dict[str, object]:
                 rounds += 1
                 for u, v in edges:
                     if not nodes[v].is_superset(nodes[u]):
-                        nodes[v].integrate(nodes[u], indexed=(total_merges % 2 == 1), validate_inputs=True)
+                        merge_mode = ("baseline", "hash", "indexed")[total_merges % 3]
+                        nodes[v].integrate(nodes[u], mode=merge_mode, validate_inputs=True)
                         wrappers[v].invalidate_cache()
                         total_merges += 1
                         topo_merges += 1
                         changed = True
 
-            # Verify 100% convergence across all replicas
+            # Verify 100% convergence across all replicas (visible text + active weft + canonical atom sequence)
             texts = [w.visible_text() for w in wrappers]
-            wefts = [t.absolute_weft() for t in nodes]
-            atom_counts = [len(t.weave.atoms) for t in nodes]
-            if len(set(texts)) != 1 or any(w != wefts[0] for w in wefts) or len(set(atom_counts)) != 1:
+            wefts = [t.active_absolute_weft() for t in nodes]
+            seqs = [canonical_global_atoms(t) for t in nodes]
+            if len(set(texts)) != 1 or any(w != wefts[0] for w in wefts) or any(s != seqs[0] for s in seqs):
                 divergences += 1
                 topo_div += 1
 
@@ -462,144 +536,419 @@ def _build_divergent_pair(total_w: int, seed: int) -> Tuple[CausalTree, CausalTr
     return a, b
 
 
+def _build_unshared_divergent_pair(total_w: int, seed: int) -> Tuple[CausalTree, CausalTree]:
+    """Create two replicas with unshared extra sites so cross-revision SiteIndex remapping is exercised."""
+    rng = random.Random(seed)
+    shared = CausalTree(make_uuid(1), clock=10)
+    s_shared = CausalTreeString(shared)
+    prefix_len = max(10, total_w // 10)
+    s_shared.replace_range(0, 0, "a" * prefix_len)
+
+    a = shared.copy()
+    # Add sites with clocks < 10 so both local and remote site indices shift on merge
+    s_a_extra = a.site_index.add_site(make_uuid(3), clock=5)
+    a.weave.owner = s_a_extra
+
+    b = shared.copy()
+    s_b_extra = b.site_index.add_site(make_uuid(2), clock=2)
+    b.weave.owner = s_b_extra
+
+    wa = CausalTreeString(a)
+    wb = CausalTreeString(b)
+    per_side = max(10, (total_w - prefix_len) // 2)
+    for _ in range(per_side):
+        if wa.length() == 0 or rng.random() < 0.82:
+            pos = rng.randint(0, wa.length())
+            wa.replace_range(pos, 0, rng.choice("abcde"))
+        else:
+            pos = rng.randint(0, wa.length() - 1)
+            wa.replace_range(pos, 1, "")
+
+        if wb.length() == 0 or rng.random() < 0.82:
+            pos = rng.randint(0, wb.length())
+            wb.replace_range(pos, 0, rng.choice("vwxyz"))
+        else:
+            pos = rng.randint(0, wb.length() - 1)
+            wb.replace_range(pos, 1, "")
+
+    return a, b
+
+
+def _measure_merge_phase_breakdown(
+    w_target: int, seed: int, warmups: int = 2, repeats: int = 21
+) -> Dict[str, object]:
+    """Decompose validated end-to-end merge into validate, copy+remap, index build, core merge, and visibility."""
+    a_orig, b_orig = _build_unshared_divergent_pair(w_target, seed=seed)
+    actual_w = len(a_orig.weave.atoms) + len(b_orig.weave.atoms)
+    remap_l = CausalTree._compute_remap(a_orig.site_index, b_orig.site_index)
+    remap_r = CausalTree._compute_remap(b_orig.site_index, a_orig.site_index)
+    assert remap_l or remap_r
+
+    val_times: List[float] = []
+    remap_times: List[float] = []
+    idx_build_times: List[float] = []
+    core_merge_times: List[float] = []
+    vis_times: List[float] = []
+    e2e_times: List[float] = []
+
+    for rep in range(warmups + repeats):
+        a = a_orig.copy()
+        b = b_orig.copy()
+
+        t_start = time.perf_counter()
+        # 1. Input validation
+        t0 = time.perf_counter()
+        a.validate()
+        b.validate()
+        t_val_in = time.perf_counter() - t0
+
+        # 2. Copy + site index remapping
+        t1 = time.perf_counter()
+        remote_copy = b.copy()
+        rm_l = CausalTree._compute_remap(a.site_index, remote_copy.site_index)
+        rm_r = CausalTree._compute_remap(remote_copy.site_index, a.site_index)
+        if rm_l:
+            a.weave.remap_indices(rm_l)
+        if rm_r:
+            remote_copy.weave.remap_indices(rm_r)
+        a.site_index.integrate_returning_first_diff(remote_copy.site_index)
+        t_remap = time.perf_counter() - t1
+
+        # 3. Transient index build (pos, parent, depth, blockEnd, binary lifting)
+        t2 = time.perf_counter()
+        L = a.weave.atoms
+        R = remote_copy.weave.atoms
+        l_pos, l_par, l_depth, l_end = Weave._build_preorder_index(L)
+        r_pos, r_par, r_depth, r_end = Weave._build_preorder_index(R)
+        l_up = Weave._build_binary_lifting(L, l_par)
+        r_up = Weave._build_binary_lifting(R, r_par)
+        t_idx_build = time.perf_counter() - t2
+
+        # 4. Core two-pointer merge loop (using precomputed indices)
+        t3 = time.perf_counter()
+        i = 0
+        j = 0
+        out: List[Atom] = []
+        while i < len(L) or j < len(R):
+            if i == len(L):
+                out.extend(x.copy() for x in R[j:])
+                break
+            if j == len(R):
+                out.extend(x.copy() for x in L[i:])
+                break
+            la, rb = L[i], R[j]
+            if la.atom_id == rb.atom_id:
+                out.append(la.copy())
+                i += 1
+                j += 1
+            elif la.atom_id == (0, 0):
+                out.append(la.copy())
+                i += 1
+            elif rb.atom_id == (0, 0):
+                out.append(rb.copy())
+                j += 1
+            elif a.weave.weft_includes(rb.atom_id):
+                target = l_pos[rb.atom_id]
+                out.extend(x.copy() for x in L[i:target])
+                i = target
+            elif remote_copy.weave.weft_includes(la.atom_id):
+                target = r_pos[la.atom_id]
+                out.extend(x.copy() for x in R[j:target])
+                j = target
+            else:
+                cmp_res = Weave._compare_indexed(L, i, l_depth, l_up, R, j, r_depth, r_up)
+                if cmp_res < 0:
+                    end_i = l_end[i]
+                    out.extend(x.copy() for x in L[i:end_i])
+                    i = end_i
+                else:
+                    end_j = r_end[j]
+                    out.extend(x.copy() for x in R[j:end_j])
+                    j = end_j
+        a.weave._finalize_merge(out, remote_copy.weave)
+        t_core = time.perf_counter() - t3
+
+        # Post-merge validation
+        t4 = time.perf_counter()
+        a.validate()
+        t_val_out = time.perf_counter() - t4
+
+        # 5. Visibility cache rebuild
+        ts_merged = CausalTreeString(a)
+        t5 = time.perf_counter()
+        _ = ts_merged.update_cache()
+        t_vis = time.perf_counter() - t5
+        t_total = time.perf_counter() - t_start
+
+        if rep >= warmups:
+            val_times.append((t_val_in + t_val_out) * 1000.0)
+            remap_times.append(t_remap * 1000.0)
+            idx_build_times.append(t_idx_build * 1000.0)
+            core_merge_times.append(t_core * 1000.0)
+            vis_times.append(t_vis * 1000.0)
+            e2e_times.append(t_total * 1000.0)
+
+    val_s = _summarize_samples(val_times)
+    remap_s = _summarize_samples(remap_times)
+    idx_s = _summarize_samples(idx_build_times)
+    core_s = _summarize_samples(core_merge_times)
+    vis_s = _summarize_samples(vis_times)
+    e2e_s = _summarize_samples(e2e_times)
+    denom = max(1e-9, e2e_s["median"])
+
+    return {
+        "target_W": w_target,
+        "actual_W": actual_w,
+        "merged_N": len(a.weave.atoms),
+        "remapped_local_sites": len(remap_l),
+        "remapped_remote_sites": len(remap_r),
+        "validate_ms": val_s,
+        "copy_and_remap_ms": remap_s,
+        "index_build_ms": idx_s,
+        "core_merge_ms": core_s,
+        "visibility_rebuild_ms": vis_s,
+        "end_to_end_ms": e2e_s,
+        "share_pct": {
+            "validate": round(100.0 * val_s["median"] / denom, 1),
+            "copy_and_remap": round(100.0 * remap_s["median"] / denom, 1),
+            "index_build": round(100.0 * idx_s["median"] / denom, 1),
+            "core_merge": round(100.0 * core_s["median"] / denom, 1),
+            "visibility_rebuild": round(100.0 * vis_s["median"] / denom, 1),
+        },
+    }
+
+
 def run_scaling_benchmarks() -> Dict[str, object]:
-    """Experiment 2: latency scaling for merge (baseline vs indexed), insert, visibility, lookup, paste."""
+    """Experiment 2: latency scaling for merge (O(W^3) baseline, O(W^2) hash ablation, O(W log W) indexed), ops, paste."""
     merge_sizes = [400, 800, 1200, 2000, 3000, 4000]
-    repeats = 3
+    fast_warmups = 2
+    fast_repeats = 21
     merge_results = []
 
     for w_target in merge_sizes:
+        base_warmups = 2 if w_target <= 2000 else 1
+        base_repeats = 15 if w_target <= 2000 else 9
         base_times: List[float] = []
+        hash_times: List[float] = []
         idx_times: List[float] = []
         actual_w = 0
         merged_len = 0
-        for rep in range(repeats):
-            a, b = _build_divergent_pair(w_target, seed=1000 + w_target + rep)
-            actual_w = len(a.weave.atoms) + len(b.weave.atoms)
 
+        a, b = _build_divergent_pair(w_target, seed=1000 + w_target)
+        actual_w = len(a.weave.atoms) + len(b.weave.atoms)
+
+        for rep in range(base_warmups + base_repeats):
             a1 = a.copy()
             t0 = time.perf_counter()
-            a1.integrate(b, indexed=False, validate_inputs=False)
+            a1.integrate(b, mode="baseline", validate_inputs=False)
             t1 = time.perf_counter()
-            base_times.append((t1 - t0) * 1000.0)
-
-            a2 = a.copy()
-            t2 = time.perf_counter()
-            a2.integrate(b, indexed=True, validate_inputs=False)
-            t3 = time.perf_counter()
-            idx_times.append((t3 - t2) * 1000.0)
-
-            assert CausalTreeString(a1).visible_text() == CausalTreeString(a2).visible_text()
+            if rep >= base_warmups:
+                base_times.append((t1 - t0) * 1000.0)
             merged_len = len(a1.weave.atoms)
 
+        for rep in range(fast_warmups + fast_repeats):
+            a_h = a.copy()
+            t0 = time.perf_counter()
+            a_h.integrate(b, mode="hash", validate_inputs=False)
+            t1 = time.perf_counter()
+
+            a_i = a.copy()
+            t2 = time.perf_counter()
+            a_i.integrate(b, mode="indexed", validate_inputs=False)
+            t3 = time.perf_counter()
+
+            if rep == 0:
+                assert canonical_global_atoms(a_h) == canonical_global_atoms(a_i)
+            if rep >= fast_warmups:
+                hash_times.append((t1 - t0) * 1000.0)
+                idx_times.append((t3 - t2) * 1000.0)
+
+        base_stats = _summarize_samples(base_times)
+        hash_stats = _summarize_samples(hash_times)
+        idx_stats = _summarize_samples(idx_times)
         merge_results.append(
             {
                 "target_W": w_target,
                 "actual_W": actual_w,
                 "merged_N": merged_len,
-                "baseline_ms_mean": round(statistics.mean(base_times), 3),
-                "baseline_ms_std": round(statistics.stdev(base_times), 3),
-                "indexed_ms_mean": round(statistics.mean(idx_times), 3),
-                "indexed_ms_std": round(statistics.stdev(idx_times), 3),
-                "speedup": round(statistics.mean(base_times) / statistics.mean(idx_times), 2),
+                "baseline_ms": base_stats,
+                "hash_ms": hash_stats,
+                "indexed_ms": idx_stats,
+                "speedup_indexed_vs_baseline": round(base_stats["median"] / idx_stats["median"], 2),
+                "speedup_hash_vs_baseline": round(base_stats["median"] / hash_stats["median"], 2),
+                "speedup_indexed_vs_hash": round(hash_stats["median"] / idx_stats["median"], 2),
             }
         )
 
-    # Large-scale indexed merge verification up to W=16000
-    indexed_large = []
+    # Large-scale ablation: O(W^2) hash vs O(W log W) indexed up to W=17602
+    ablation_large = []
     for w_target in [4000, 8000, 12000, 16000]:
+        hash_times = []
         idx_times = []
-        actual_w = 0
+        a, b = _build_divergent_pair(w_target, seed=2000 + w_target)
+        actual_w = len(a.weave.atoms) + len(b.weave.atoms)
         merged_len = 0
-        for rep in range(3):
-            a, b = _build_divergent_pair(w_target, seed=2000 + w_target + rep)
-            actual_w = len(a.weave.atoms) + len(b.weave.atoms)
-            a2 = a.copy()
+        for rep in range(fast_warmups + fast_repeats):
+            a_h = a.copy()
+            t0 = time.perf_counter()
+            a_h.integrate(b, mode="hash", validate_inputs=False)
+            t1 = time.perf_counter()
+
+            a_i = a.copy()
             t2 = time.perf_counter()
-            a2.integrate(b, indexed=True, validate_inputs=False)
+            a_i.integrate(b, mode="indexed", validate_inputs=False)
             t3 = time.perf_counter()
-            idx_times.append((t3 - t2) * 1000.0)
-            merged_len = len(a2.weave.atoms)
-        indexed_large.append(
+
+            if rep == 0:
+                assert canonical_global_atoms(a_h) == canonical_global_atoms(a_i)
+            if rep >= fast_warmups:
+                hash_times.append((t1 - t0) * 1000.0)
+                idx_times.append((t3 - t2) * 1000.0)
+            merged_len = len(a_i.weave.atoms)
+
+        hash_s = _summarize_samples(hash_times)
+        idx_s = _summarize_samples(idx_times)
+        ablation_large.append(
             {
                 "target_W": w_target,
                 "actual_W": actual_w,
                 "merged_N": merged_len,
-                "indexed_ms_mean": round(statistics.mean(idx_times), 3),
-                "indexed_ms_std": round(statistics.stdev(idx_times), 3),
+                "hash_ms": hash_s,
+                "indexed_ms": idx_s,
+                "speedup_indexed_vs_hash": round(hash_s["median"] / idx_s["median"], 2),
             }
         )
+
+    phase_breakdown = [
+        _measure_merge_phase_breakdown(4000, seed=3400),
+        _measure_merge_phase_breakdown(16000, seed=31600),
+    ]
 
     # Single-operation benchmarks across N
     op_sizes = [500, 1000, 2000, 4000, 8000]
     op_results = []
+    op_warmups = 2
+    op_repeats = 21
     for n_target in op_sizes:
         rng = random.Random(5000 + n_target)
         tree = CausalTree(make_uuid(1), clock=1)
         ts = CausalTreeString(tree)
         ts.replace_range(0, 0, "x" * n_target)
 
-        # Measure 100 local single-char insertions at random positions (insert_local)
-        t0 = time.perf_counter()
-        ins_count = 100
-        for _ in range(ins_count):
-            pos = rng.randint(0, ts.length())
-            ts.replace_range(pos, 0, "a")
-        t1 = time.perf_counter()
-        insert_ms = ((t1 - t0) * 1000.0) / ins_count
+        vis_atoms = [tree.weave.atoms[i].atom_id for i in ts.visible_indices]
+        insert_parents = [rng.choice(vis_atoms) for _ in range(50)]
+        insert_positions = [rng.randint(0, ts.length()) for _ in range(50)]
 
-        # Measure visibility rebuild O(N)
+        # 1. Pure kernel insert_local (add_atom without cache rebuild)
+        pure_ins_times: List[float] = []
+        for rep in range(op_warmups + op_repeats):
+            t_copy = tree.copy()
+            t0 = time.perf_counter()
+            for pid in insert_parents:
+                t_copy.weave.add_atom(pid, AtomValue.insert("a"))
+            t1 = time.perf_counter()
+            if rep >= op_warmups:
+                pure_ins_times.append(((t1 - t0) * 1000.0) / len(insert_parents))
+
+        # 2. End-to-end single-char edit (replace_range + visibility cache rebuild)
+        e2e_ins_times: List[float] = []
+        for rep in range(op_warmups + op_repeats):
+            t_copy = tree.copy()
+            ts_copy = CausalTreeString(t_copy)
+            _ = ts_copy.length()  # ensure initial cache warm
+            t0 = time.perf_counter()
+            for pos in insert_positions:
+                ts_copy.replace_range(pos, 0, "a")
+                _ = ts_copy.length()
+            t1 = time.perf_counter()
+            if rep >= op_warmups:
+                e2e_ins_times.append(((t1 - t0) * 1000.0) / len(insert_positions))
+
+        # 3. Visibility rebuild O(N)
         vis_times: List[float] = []
-        for _ in range(20):
+        for rep in range(op_warmups + op_repeats):
             ts.invalidate_cache()
             tv0 = time.perf_counter()
             _ = ts.update_cache()
             tv1 = time.perf_counter()
-            vis_times.append((tv1 - tv0) * 1000.0)
+            if rep >= op_warmups:
+                vis_times.append((tv1 - tv0) * 1000.0)
 
-        # Measure reverse char_index_for_atom lookup O(V) (mean over 50 random targets)
-        vis_atoms = [tree.weave.atoms[i].atom_id for i in ts.visible_indices]
+        # 4. Reverse char_index_for_atom lookup O(V)
         sample_targets = [rng.choice(vis_atoms) for _ in range(50)]
-        tl0 = time.perf_counter()
-        for aid in sample_targets:
-            _ = ts.char_index_for_atom(aid)
-        tl1 = time.perf_counter()
-        lookup_ms = ((tl1 - tl0) * 1000.0) / len(sample_targets)
+        lookup_times: List[float] = []
+        for rep in range(op_warmups + op_repeats):
+            tl0 = time.perf_counter()
+            for aid in sample_targets:
+                _ = ts.char_index_for_atom(aid)
+            tl1 = time.perf_counter()
+            if rep >= op_warmups:
+                lookup_times.append(((tl1 - tl0) * 1000.0) / len(sample_targets))
 
-        # Measure k=200 character paste on document of size N
-        tree_p = tree.copy()
-        tsp = CausalTreeString(tree_p)
-        tp0 = time.perf_counter()
-        tsp.replace_range(tsp.length() // 2, 0, "p" * 200)
-        tp1 = time.perf_counter()
-        paste200_ms = (tp1 - tp0) * 1000.0
+        # 5. k=200 pure paste on document of size N
+        paste200_times: List[float] = []
+        for rep in range(op_warmups + 15):
+            tree_p = tree.copy()
+            tsp = CausalTreeString(tree_p)
+            _ = tsp.length()
+            tp0 = time.perf_counter()
+            tsp.replace_range(tsp.length() // 2, 0, "p" * 200)
+            tp1 = time.perf_counter()
+            if rep >= op_warmups:
+                paste200_times.append((tp1 - tp0) * 1000.0)
 
         op_results.append(
             {
                 "N": n_target,
-                "insert_local_ms": round(insert_ms, 4),
-                "visibility_ms": round(statistics.mean(vis_times), 4),
-                "reverse_lookup_ms": round(lookup_ms, 4),
-                "paste200_ms": round(paste200_ms, 2),
+                "pure_insert_local_ms": _summarize_samples(pure_ins_times, 4),
+                "e2e_single_insert_ms": _summarize_samples(e2e_ins_times, 4),
+                "visibility_ms": _summarize_samples(vis_times, 4),
+                "reverse_lookup_ms": _summarize_samples(lookup_times, 4),
+                "paste200_ms": _summarize_samples(paste200_times, 2),
             }
         )
 
-    # Paste scaling with k on fixed base N=2000
+    # Paste / batch replace scaling with k on fixed base N=2000 (both l_del=0 and l_del=k//2)
     paste_k_results = []
+    base_tree = CausalTree(make_uuid(1), clock=1)
+    CausalTreeString(base_tree).replace_range(0, 0, "x" * 2000)
     for k_len in [50, 100, 200, 400, 800, 1600]:
-        tree = CausalTree(make_uuid(1), clock=1)
-        ts = CausalTreeString(tree)
-        ts.replace_range(0, 0, "x" * 2000)
-        t0 = time.perf_counter()
-        ts.replace_range(1000, 0, "k" * k_len)
-        t1 = time.perf_counter()
+        pure_paste_times: List[float] = []
+        replace_paste_times: List[float] = []
+        l_del = k_len // 2
+        for rep in range(op_warmups + 15):
+            t_p = base_tree.copy()
+            ts_p = CausalTreeString(t_p)
+            _ = ts_p.length()
+            t0 = time.perf_counter()
+            ts_p.replace_range(1000, 0, "k" * k_len)
+            t1 = time.perf_counter()
+
+            t_r = base_tree.copy()
+            ts_r = CausalTreeString(t_r)
+            _ = ts_r.length()
+            t2 = time.perf_counter()
+            ts_r.replace_range(1000, l_del, "k" * k_len)
+            t3 = time.perf_counter()
+
+            if rep >= op_warmups:
+                pure_paste_times.append((t1 - t0) * 1000.0)
+                replace_paste_times.append((t3 - t2) * 1000.0)
+
         paste_k_results.append(
-            {"base_N": 2000, "k": k_len, "paste_ms": round((t1 - t0) * 1000.0, 2)}
+            {
+                "base_N": 2000,
+                "k": k_len,
+                "l_del": l_del,
+                "pure_paste_ms": _summarize_samples(pure_paste_times, 2),
+                "replace_paste_ms": _summarize_samples(replace_paste_times, 2),
+            }
         )
 
     return {
         "merge_scaling": merge_results,
-        "indexed_large_scaling": indexed_large,
+        "ablation_large_scaling": ablation_large,
+        "phase_breakdown": phase_breakdown,
         "op_scaling": op_results,
         "paste_k_scaling": paste_k_results,
     }
@@ -613,8 +962,9 @@ def run_serialization_and_tombstone_study() -> Dict[str, object]:
         for del_ratio in [0.20, 0.50]:
             rng = random.Random(9000 + n_atoms + int(del_ratio * 100))
             tree = CausalTree(make_uuid(1), clock=1)
-            for s in range(2, 6):
+            for s in range(2, 5):
                 tree.site_index.add_site(make_uuid(s), clock=s)
+            assert tree.site_index.site_count() == 5  # control site 0 + sites 1..4
             ts = CausalTreeString(tree)
             # Allocate inserts and deletes so total non-root atoms == n_atoms and del_ops / init_chars ~= del_ratio
             init_chars = round(n_atoms / (1.0 + del_ratio))
@@ -665,24 +1015,34 @@ def run_serialization_and_tombstone_study() -> Dict[str, object]:
         if step in checkpoints:
             vis_len = churn_str.length()
             n_hist = len(churn_tree.weave.atoms)
-            tomb_pct = round(100.0 * (n_hist - 1 - vis_len) / max(1, n_hist - 1), 1)
+            n_del = sum(1 for a in churn_tree.weave.atoms if a.value.kind == AtomKind.DELETE)
+            pure_tomb_pct = round(100.0 * n_del / max(1, n_hist - 1), 1)
+            non_vis_pct = round(100.0 * (n_hist - 1 - vis_len) / max(1, n_hist - 1), 1)
             compact_kb = round(len(encode_compact_varint(churn_tree)) / 1024.0, 2)
-            # Measure visibility rebuild + single insert latency
-            t0 = time.perf_counter()
-            churn_str.invalidate_cache()
-            _ = churn_str.update_cache()
-            vis_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+            # Measure visibility rebuild latency (2 warmups + 21 repeats -> median/IQR)
+            vis_samples: List[float] = []
+            for rep in range(2 + 21):
+                churn_str.invalidate_cache()
+                t0 = time.perf_counter()
+                _ = churn_str.update_cache()
+                t1 = time.perf_counter()
+                if rep >= 2:
+                    vis_samples.append((t1 - t0) * 1000.0)
+            vis_stats = _summarize_samples(vis_samples, 3)
             churn_results.append(
                 {
                     "churn_cycles": step,
                     "history_atoms": n_hist,
+                    "delete_atoms": n_del,
                     "visible_chars": vis_len,
-                    "tombstone_share_pct": tomb_pct,
+                    "pure_tombstone_pct": pure_tomb_pct,
+                    "non_visible_history_pct": non_vis_pct,
                     "compact_kb": compact_kb,
-                    "visibility_ms": vis_ms,
+                    "visibility_ms": vis_stats["median"],
+                    "visibility_iqr_ms": vis_stats["iqr"],
                 }
             )
-        # Perform 1 delete + 1 insert to keep visible length constant at 500
+        # Perform 1 replace_range(pos, 1, ch) (inserts replacement then tombstones deleted char)
         pos = rng.randint(0, churn_str.length() - 1)
         churn_str.replace_range(pos, 1, rng.choice("abcdefghij"))
 
@@ -693,7 +1053,11 @@ def run_serialization_and_tombstone_study() -> Dict[str, object]:
 
 
 def main() -> None:
-    print("=== 0. Minimal Counterexamples & Validation ===")
+    env = _collect_env_metadata()
+    print("=== Environment ===")
+    print(json.dumps(env, ensure_ascii=False, indent=2))
+
+    print("\n=== 0. Minimal Counterexamples & Validation ===")
     ce = verify_minimal_counterexamples()
     print(json.dumps(ce, ensure_ascii=False, indent=2))
 
@@ -713,6 +1077,7 @@ def main() -> None:
     out_path.write_text(
         json.dumps(
             {
+                "environment": env,
                 "counterexamples": ce,
                 "convergence_fuzz": fuzz,
                 "scaling_benchmarks": scale,

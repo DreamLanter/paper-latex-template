@@ -4,16 +4,17 @@ This module implements:
 1. SiteIndex with (clock, uuid) total order, control site 0, and index remapping.
 2. Atom, AtomId, LocalWeft / AbsoluteWeft, and AtomValue (Null, Insert, Delete).
 3. Weave with:
-   - local insertion (skipping preceding sibling causal blocks),
-   - baseline two-pointer merge with linear ancestor/block lookup (O(W * c)),
+   - local insertion (skipping preceding sibling causal blocks and checking t > t_cause),
+   - naive linear baseline merge (O(W^3) worst-case without position map),
+   - hash-position ablation baseline merge (O(W^2) worst-case with O(1) parent lookup),
    - indexed two-pointer merge with O(W) precomputed positions/blocks + binary-lifting
      LCA comparison (O(W log W)),
-   - full structural, causal, and preorder validation (`validate`).
+   - full structural, causal, and strict per-site timestamp validation (`validate`).
 4. CausalTree combining SiteIndex and Weave with cross-revision complete weft checks.
 5. CausalTreeString with O(N) visibility cache, O(1) index->atom, O(V) atom->index,
    and anchor + chain + tombstone range replacement.
-6. Serialization encoders comparing unmapped UUID baseline, fixed-width mapped
-   binary, and compact enum + Varint encoding.
+6. Serialization encoders comparing unified UTF-8 unmapped UUID baseline, fixed-width
+   mapped binary, and compact enum + Varint encoding.
 """
 
 from __future__ import annotations
@@ -278,6 +279,10 @@ class Weave:
         parent = self.atoms[p_idx]
         if parent.value.childless:
             raise ValidationError(f"cannot attach child to childless atom {parent.atom_id}")
+        if atom.timestamp <= parent.timestamp:
+            raise ValidationError(
+                f"timestamp violation: {atom.atom_id} (t={atom.timestamp}) <= cause {parent.atom_id} (t={parent.timestamp})"
+            )
 
         ins_idx = p_idx + 1
         while ins_idx < len(self.atoms):
@@ -332,8 +337,15 @@ class Weave:
             return 1
         return -1 if sibling_precedes(c1[k], c2[k]) else 1
 
+    def _finalize_merge(self, out: List[Atom], remote: "Weave") -> None:
+        self.atoms = out
+        for s, idx in remote.weft.items():
+            if idx > self.weft.get(s, NULL_INDEX):
+                self.weft[s] = idx
+        self.lamport = max(self.lamport, remote.lamport)
+
     def integrate_baseline(self, remote: "Weave") -> None:
-        """Two-pointer merge using linear ancestor and causal-block scans (O(W * c))."""
+        """Naive linear merge without position map (worst-case O(W^3))."""
         L = self.atoms
         R = remote.atoms
         i = 0
@@ -389,11 +401,91 @@ class Weave:
             else:
                 raise ValidationError("incomparable distinct atoms compared equal")
 
-        self.atoms = out
-        for s, idx in remote.weft.items():
-            if idx > self.weft.get(s, NULL_INDEX):
-                self.weft[s] = idx
-        self.lamport = max(self.lamport, remote.lamport)
+        self._finalize_merge(out, remote)
+
+    def integrate_hash_baseline(self, remote: "Weave") -> None:
+        """Ablation baseline: O(W) hash position map, linear ancestor walk & block scan (worst-case O(W^2))."""
+        L = self.atoms
+        R = remote.atoms
+        l_pos = {a.atom_id: idx for idx, a in enumerate(L)}
+        r_pos = {a.atom_id: idx for idx, a in enumerate(R)}
+
+        def chain(atoms: List[Atom], pos: Dict[Tuple[int, int], int], start: int) -> List[Atom]:
+            res = [atoms[start]]
+            cur = atoms[start]
+            while cur.atom_id != ROOT_ID:
+                cur = atoms[pos[cur.cause_id]]
+                res.append(cur)
+            res.reverse()
+            return res
+
+        i = 0
+        j = 0
+        out: List[Atom] = []
+        while i < len(L) or j < len(R):
+            if i == len(L):
+                out.extend(a.copy() for a in R[j:])
+                break
+            if j == len(R):
+                out.extend(a.copy() for a in L[i:])
+                break
+
+            a = L[i]
+            b = R[j]
+            if a.atom_id == b.atom_id:
+                out.append(a.copy())
+                i += 1
+                j += 1
+                continue
+
+            if a.atom_id == ROOT_ID:
+                out.append(a.copy())
+                i += 1
+                continue
+            if b.atom_id == ROOT_ID:
+                out.append(b.copy())
+                j += 1
+                continue
+
+            if self.weft_includes(b.atom_id):
+                target = l_pos[b.atom_id]
+                if target < i:
+                    raise ValidationError("local fast-forward pointer regression")
+                out.extend(x.copy() for x in L[i:target])
+                i = target
+                continue
+
+            if remote.weft_includes(a.atom_id):
+                target = r_pos[a.atom_id]
+                if target < j:
+                    raise ValidationError("remote fast-forward pointer regression")
+                out.extend(x.copy() for x in R[j:target])
+                j = target
+                continue
+
+            c1 = chain(L, l_pos, i)
+            c2 = chain(R, r_pos, j)
+            k = 0
+            min_len = min(len(c1), len(c2))
+            while k < min_len and c1[k].atom_id == c2[k].atom_id:
+                k += 1
+            if k == len(c1):
+                cmp_res = -1
+            elif k == len(c2):
+                cmp_res = 1
+            else:
+                cmp_res = -1 if sibling_precedes(c1[k], c2[k]) else 1
+
+            if cmp_res < 0:
+                end_i = self.causal_block_end_linear(i)
+                out.extend(x.copy() for x in L[i:end_i])
+                i = end_i
+            else:
+                end_j = remote.causal_block_end_linear(j)
+                out.extend(x.copy() for x in R[j:end_j])
+                j = end_j
+
+        self._finalize_merge(out, remote)
 
     @staticmethod
     def _build_preorder_index(atoms: List[Atom]) -> Tuple[
@@ -577,17 +669,20 @@ class Weave:
             else:
                 raise ValidationError("incomparable distinct atoms compared equal")
 
-        self.atoms = out
-        for s, idx in remote.weft.items():
-            if idx > self.weft.get(s, NULL_INDEX):
-                self.weft[s] = idx
-        self.lamport = max(self.lamport, remote.lamport)
+        self._finalize_merge(out, remote)
 
-    def integrate(self, remote: "Weave", indexed: bool = False) -> None:
-        if indexed:
+    def integrate(
+        self, remote: "Weave", indexed: bool = False, mode: Optional[str] = None
+    ) -> None:
+        use_mode = mode if mode is not None else ("indexed" if indexed else "baseline")
+        if use_mode == "indexed":
             self.integrate_indexed(remote)
-        else:
+        elif use_mode == "hash":
+            self.integrate_hash_baseline(remote)
+        elif use_mode == "baseline":
             self.integrate_baseline(remote)
+        else:
+            raise ValueError(f"unknown integrate mode: {use_mode}")
 
     def validate(self) -> bool:
         if not self.atoms or self.atoms[0].atom_id != ROOT_ID:
@@ -646,13 +741,20 @@ class Weave:
             if cw != sw:
                 raise ValidationError(f"weft mismatch on site {s}: expected {cw}, got {sw}")
 
-        per_site_indices: Dict[int, List[int]] = {}
+        per_site_atoms: Dict[int, List[Atom]] = {}
         for atom in self.atoms:
-            per_site_indices.setdefault(atom.site, []).append(atom.index)
-        for s, idxs in per_site_indices.items():
-            idxs_sorted = sorted(idxs)
-            if idxs_sorted != list(range(len(idxs_sorted))):
+            per_site_atoms.setdefault(atom.site, []).append(atom)
+        for s, s_atoms in per_site_atoms.items():
+            s_atoms.sort(key=lambda a: a.index)
+            if [a.index for a in s_atoms] != list(range(len(s_atoms))):
                 raise ValidationError(f"non-contiguous yarn indices for site {s}")
+            for k in range(1, len(s_atoms)):
+                if s_atoms[k].timestamp <= s_atoms[k - 1].timestamp:
+                    raise ValidationError(
+                        f"non-monotonic per-site timestamp on site {s}: "
+                        f"idx {s_atoms[k-1].index}(t={s_atoms[k-1].timestamp}) >= "
+                        f"idx {s_atoms[k].index}(t={s_atoms[k].timestamp})"
+                    )
 
         return True
 
@@ -681,13 +783,14 @@ class CausalTree:
                 res[uuid] = self.weave.weft.get(s, NULL_INDEX)
         return res
 
+    def active_absolute_weft(self) -> Dict[str, int]:
+        return {u: idx for u, idx in self.absolute_weft().items() if idx >= 0}
+
     def is_superset(self, other: "CausalTree") -> bool:
         a = self.absolute_weft()
         b = other.absolute_weft()
         for uuid, idx in b.items():
-            if uuid not in a:
-                return False
-            if idx > a[uuid]:
+            if idx > a.get(uuid, NULL_INDEX):
                 return False
         return True
 
@@ -715,7 +818,11 @@ class CausalTree:
         return True
 
     def integrate(
-        self, incoming: "CausalTree", indexed: bool = False, validate_inputs: bool = True
+        self,
+        incoming: "CausalTree",
+        indexed: bool = False,
+        validate_inputs: bool = True,
+        mode: Optional[str] = None,
     ) -> None:
         if validate_inputs:
             self.validate()
@@ -731,9 +838,28 @@ class CausalTree:
             remote_copy.weave.remap_indices(remap_remote)
 
         self.site_index.integrate_returning_first_diff(remote_copy.site_index)
-        self.weave.integrate(remote_copy.weave, indexed=indexed)
+        self.weave.integrate(remote_copy.weave, indexed=indexed, mode=mode)
         if validate_inputs:
             self.validate()
+
+
+def canonical_global_atoms(
+    tree: CausalTree,
+) -> List[Tuple[str, int, str, int, int, int, str]]:
+    """Return canonical atom sequence keyed by global UUIDs for exact cross-replica checks."""
+    si = tree.site_index
+    return [
+        (
+            si.uuid_for_site(a.site) or "",
+            a.index,
+            si.uuid_for_site(a.cause_site) or "",
+            a.cause_index,
+            a.timestamp,
+            int(a.value.kind),
+            a.value.char,
+        )
+        for a in tree.weave.atoms
+    ]
 
 
 class CausalTreeString:
@@ -846,12 +972,16 @@ def decode_zigzag(n: int) -> int:
 
 
 def encode_unmapped_uuid_fixed(tree: CausalTree) -> bytes:
-    """Baseline without site mapping: each atom carries two 16B UUIDs + two 4B indices + 4B timestamp + 1B kind + UTF-16 code unit (2B)."""
+    """Size-equivalent unmapped baseline: 20B header (16B owner UUID + 4B atom count) + 45B fixed metadata per atom + 1B len + UTF-8 char."""
     buf = bytearray()
+    buf.extend(b"\x00" * 16)
+    buf.extend(len(tree.weave.atoms).to_bytes(4, "little"))
     for atom in tree.weave.atoms:
         buf.extend(b"\x00" * 45)
         if atom.value.kind == AtomKind.INSERT:
-            buf.extend(atom.value.char.encode("utf-8"))
+            c_bytes = atom.value.char.encode("utf-8")
+            buf.append(len(c_bytes))
+            buf.extend(c_bytes)
     return bytes(buf)
 
 
