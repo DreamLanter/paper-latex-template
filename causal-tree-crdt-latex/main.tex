@@ -8,15 +8,59 @@
 %==============================================================================
 \documentclass[zerointro,notoc,refcenter,nobibdoi]{youthpaper}
 
+\usepackage{amsthm}
+\usepackage[ruled,linesnumbered,vlined]{algorithm2e}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepgfplotslibrary{groupplots}
+\usepackage{xcolor}
+
+% 已校验的数据可视化调色板（light surface #ffffff, CVD delta E >= 10.8）
+\definecolor{dvBlue}{HTML}{257DE0}
+\definecolor{dvOrange}{HTML}{F47230}
+\definecolor{dvAqua}{HTML}{00B894}
+\definecolor{dvInk}{HTML}{191919}
+\definecolor{dvMuted}{HTML}{666666}
+\definecolor{dvGrid}{HTML}{E7E7E7}
+\definecolor{dvAxis}{HTML}{C2C2C2}
+
+% 中文定理/引理/定义及证明环境（保持正文宋体直立，标题黑体）
+\theoremstyle{definition}
+\newtheorem{definition}{定义}
+\newtheorem{lemma}{引理}
+\newtheorem{theorem}{定理}
+\newtheorem{corollary}{推论}
+\renewcommand{\proofname}{\heiti 证明：}
+\makeatletter
+\renewenvironment{proof}[1][\proofname]{\par
+  \pushQED{\qed}%
+  \normalfont\topsep6\p@\@plus6\p@\relax
+  \trivlist
+  \item[\hskip\labelsep #1]\ignorespaces
+}{%
+  \popQED\endtrivlist\@endpefalse
+}
+\makeatother
+
+% 算法环境中文配置（对齐 youthpaper 六号黑体题注规范）
+\SetAlgorithmName{算法}{算法}{算法列表}
+\SetAlgoCaptionSeparator{\hspace{0.5em}}
+\renewcommand{\AlCapFnt}{\zihao{6}\bfseries\heiti}
+\renewcommand{\AlCapNameFnt}{\zihao{6}\bfseries\heiti}
+\SetAlFnt{\zihao{-5}\songti}
+\SetKwInput{KwIn}{输入}
+\SetKwInput{KwOut}{输出}
+\SetKw{KwRet}{返回}
+
 \addbibresource{references.bib}
 
 %------------------------------------------------------------------------------
-% 论文元数据（按原 Word 论文完整保留）
+% 论文元数据
 %------------------------------------------------------------------------------
 \paperrunningheader{工程院青年优秀论文交流}
 \papertitle{基于因果树 CRDT 的多端协同编辑系统设计与实现}
 \paperauthor{王辰翔}
-\paperaffiliation{} % 原 Word 文档作者单位行为空；如需填写可在此补充“（1.单位，专业，学号）”
+\paperaffiliation{}
 
 \begin{document}
 
@@ -25,7 +69,7 @@
 
 % 摘要与关键词
 \begin{cnabstract}
-多端协同编辑要求在无中心服务器、网络频繁分区的条件下使各副本最终收敛到同一文档状态。操作转换依赖中心服务器与转换函数，难以支撑任意拓扑与离线编辑；无冲突复制数据类型（CRDT）以可交换、可结合、可幂等的操作替代转换函数，但文本与矢量图形等结构化内容的因果依赖、区间操作与并发定序仍缺少统一的工程化方案。本文以一个因果树（Causal Tree）实现为对象，剖析其“原子—因果边—规范线性序”数据模型：以站点标识映射把变长的站点编号压缩为定长整数，以织线（weft）刻画因果完成边界，以优先级原子与 Lamport 时间戳构成与到达顺序无关的兄弟定序规则，从而把状态复制下的合并化简为一次线性归并。在该模型上给出协同文本、矢量图形、寄存器映射与计数器的落地方法，并实现可模拟任意拓扑与网络分区的多端测试台。分析表明，本地插入为 $O(N)$、状态合并为 $O(W\cdot c)$、文本可见性判定为 $O(N)$，与典型序列 CRDT 同阶；元数据开销与墓碑回收仍是其走向生产环境的主要制约。
+多端协同编辑要求在无状态合并协调中心、网络频繁分区的条件下使各副本最终收敛到同一文档状态。操作转换依赖中心服务器全序与逐类转换函数，难以支撑去中心化拓扑与长期离线编辑；无冲突复制数据类型（CRDT）以可交换、可结合、可幂等的合并操作替代转换函数，但文本与矢量图形等结构化内容的因果依赖、区间操作与并发定序仍需完整的工程化落地与边界评估。本文基于因果树（Causal Tree）理论设计与实现了一套面向多端协同编辑的系统与可复现验证实验台：以有序站点索引映射将变长 UUID 压缩为定长整数，以织线（weft）和单亲因果边、Lamport 时钟替代全局知晓向量重算，以优先级原子与“无子”约束表达删除及区间控制语义。形式化方面，给出原子字段约束、基于$(\text{priority}, t, s)$严格降序的兄弟定序规则、本地插入与双指针状态合并可执行算法，并在前驱完整与重映射保序前提下证明合并满足交换律、结合律与幂等律且保证可见视图收敛；同时明确放弃操作意图一致性，给出并发删插交错导致“插入落于被删/替换区间之外”的最小反例。实验方面，在独立构建的 Python 可复现实验台上进行的 4 类拓扑、60 轮随机分区与乱序重传压测（20\,700 次编辑、23\,046 次合并、5\,148 次重复投递）全部收敛且无发散；采用预计算位置与二进制倍增最近公共祖先（LCA）索引后，状态合并由$O(W\cdot c)$（最坏平方级）降至$O(W\log W)$，在$W=4\,402$时加速达$2\,870.8\times$；紧凑变长编码较未映射 UUID 基线压缩$76.8\%$--$78.2\%$字节开销，但 5\,000 轮原地替换后墓碑占比升至$95.2\%$，表明元数据膨胀与墓碑回收仍是走向生产环境的主要制约。
 \end{cnabstract}
 
 \cnkeywords{协同编辑；无冲突复制数据类型；因果树；状态复制；冲突消解}
@@ -41,39 +85,65 @@
 
 CRDT 沿此思路把数据结构本身设计为对并发操作可交换、可结合、可幂等的代数对象，使合并只依赖数据内容而不依赖消息次序\cite{shapiro2011conf,shapiro2011rep}。基于位置标识的序列 CRDT 已能支撑大规模文本协作\cite{preguica2009,weiss2009,nicolaescu2016}，基于 JSON 语义的 CRDT 进一步把能力扩展到嵌套文档\cite{kleppmann2017}。但当文档不再是字符流，而是包含层级、分组与区间操作的图形对象时，“位置标识”难以表达“这两个图形互不包含”“这条线段位于该图形第 3 个控制点之后”等语义。
 
-因果树（Causal Tree）以另一种方式组织冲突信息：为每个原子（atom）记录其因果前驱（cause），使原子在逻辑上构成一棵树，再用与到达顺序无关的定序规则线性化为唯一的原子序列。该结构由 Grishchenko 提出，数据模型在文献\parencite{baboulevitch2018}中被系统梳理。与经典因果树相比，该实现做了三处工程化改造：以站点标识映射替代直接以 UUID 作站点键；以原子的因果引用替代全局“知晓向量”重算；引入优先级原子表达“必须紧跟其父”的操作（如删除）。
+因果树（Causal Tree）由 Grishchenko\cite{grishchenko2010}提出，其核心思想是为每个原子（atom）记录因果前驱（cause），使全部历史操作在逻辑上构成一棵树，再用与到达顺序无关的定序规则线性化为唯一的原子序列。文献\parencite{baboulevitch2018}进一步总结了因果树向实用化状态复制 CRDT 演进的工程思路。本文结合两者设计与实现了一套面向协同文本、矢量图形及通用构件的因果树系统，针对经典模型做了三项工程化改造：以有序站点索引映射替代直接以 UUID 作原子键；以织线索引与 Lamport 时钟替代全局“知晓向量”（awareness vector）重算；引入“无子”标记与优先级原子表达必须紧跟父节点的删除与控制操作。
 
-本文以该实现为研究对象，目标不是提出新理论模型，而是回答一个工程问题：把因果树落地为支撑多端、离线、任意拓扑协同编辑的完整系统，需要解决哪些数据结构、同步协议与数据类型设计问题，其代价与边界又在哪里。
+本文主要完成以下工作：（1）建立上述改造的统一形式化模型，明确原子字段约束、兄弟全序规则与缺前驱校验边界，并给出本地插入与双指针合并的可执行算法；（2）在前驱完整与索引保序前提下证明状态合并的集合求并等价性与强收敛性，同时对照 CCI 一致性模型界定“不保意图一致性”的语义边界及最小反例；（3）在统一的符号体系下厘清各操作时间复杂度与预计算索引的维护代价，并构建协同文本、矢量图形、寄存器映射与计数器类型；（4）在原型工程之外，另行搭建可复现的 Python 验证与基准实验台，定量实测多拓扑收敛性、索引加速比、编码压缩率与墓碑膨胀趋势。
 
 \section{相关工作}
 
 \subsection{实时协同编辑的一致性维护}
 
-实时协同编辑的一致性通常被分解为因果一致性、结果收敛性与操作意图一致性三个层次\cite{he2018}。OT 在服务端对操作施加变换函数以同时满足三者，难点在于转换函数的正确性证明：文献\parencite{sun1998}总结了 OT 的控制算法与转换性质，文献\parencite{sun2020}进一步指出，OT 与 CRDT 在复杂度上的差异并非来自算法本身，而来自“是否需要在服务端维护全序”这一体系结构选择。AST 把操作中的位置替换为操作发生时的文档地址，使并发操作可在任意顺序下重放，但需保存全部操作的逆操作以支持撤销；更早的弱连接复制系统如 Bayou\cite{terry1995}以版本向量与冲突检测函数处理更新冲突，但其决策仍依赖可连通的中心节点。上述方法的共同前提是存在一个可裁定次序的实体；当系统要求端到端加密、无自建服务器或设备长期离线时，这一前提不再成立。
+实时协同编辑的经典 CCI 一致性模型\cite{sun1998,he2018}将一致性分解为三个递增层次：
+\begin{itemize}
+  \item \textbf{因果一致性（Causality Preservation）}：若操作 $o_1$ 因果先于操作 $o_2$（记为 $o_1 \to o_2$），则在任意副本上 $o_1$ 的效果均先于 $o_2$ 呈现，不会出现“先见果后见因”的因果倒置；
+  \item \textbf{结果收敛性（Convergence）}：当各副本收到相同的操作集合并停止产生新编辑后，最终持有完全相同的内部状态与可见文档视图；
+  \item \textbf{操作意图一致性（Intention Preservation）}：并发操作在各副本合并后所体现的语义和相对位置，应与操作发生时用户原意相符（例如在被删除的选区内插入字符，或并发在同一点编辑时的语义保持）。
+\end{itemize}
+
+OT 在服务端对操作施加变换函数以同时满足三者，难点在于转换函数的正确性证明：文献\parencite{sun1998}总结了 OT 的控制算法与转换性质，文献\parencite{sun2020}进一步指出，OT 与 CRDT 在复杂度上的差异并非来自算法本身，而来自“是否需要在服务端维护全序”这一体系结构选择。AST 把操作中的位置替换为操作发生时的文档地址，使并发操作可在任意顺序下重放，但需保存全部操作的逆操作以支持撤销；更早的弱连接复制系统如 Bayou\cite{terry1995}以版本向量与冲突检测函数处理更新冲突，但其决策仍依赖可连通的中心节点。上述方法的共同前提是存在可裁定次序的中心实体；当系统要求端到端加密、去中心化合并或长期离线编辑时，这一前提不再成立。
+
+对照上述三层次模型，本文实现的因果树系统明确划定如下边界：\textbf{严格保证结果收敛性}（见第~\ref{subsec:convergence} 节）；在状态复制与入口校验约束下\textbf{保证因果前驱完整性与祖先先序性}（缺失父原子的残缺状态在集成前即被拒绝，且树形结构保证父原子恒先于子原子线性化）；\textbf{显式放弃操作意图一致性}，在并发删插交错时接受由固定定序规则产生的确定性重排（见第~\ref{subsec:counterexample} 节）。
 
 \subsection{无冲突复制数据类型与因果树}
 
-CRDT 分为基于状态的收敛复制数据类型（CvRDT）与基于操作的交换复制数据类型（CmRDT）：前者要求合并函数满足交换律、结合律与幂等性，只传状态；后者要求并发操作可交换，但依赖可靠广播\cite{shapiro2011conf,shapiro2011rep}。序列类是协同编辑的核心：WOOT\cite{preguica2009}为每个字符维护插入次序关系，Logoot\cite{weiss2009}用稠密标识符为字符分配可无限细分的键，Yjs\cite{nicolaescu2016}以 YATA 算法平衡性能与正确性，Automerge\cite{kleppmann2017}把 CRDT 语义推广到 JSON 文档。文献\parencite{attiya2016}给出了协同文本编辑的复杂度下界，说明单次插入的对数级开销难以避免。
+CRDT 分为基于状态的收敛复制数据类型（CvRDT）与基于操作的交换复制数据类型（CmRDT）：前者要求合并函数满足交换律、结合律与幂等性，只传状态；后者要求并发操作可交换，但依赖可靠因果广播\cite{shapiro2011conf,shapiro2011rep}。序列类是协同编辑的核心：WOOT\cite{preguica2009}为每个字符维护插入次序关系，Logoot\cite{weiss2009}用稠密标识符为字符分配可无限细分的键，Yjs\cite{nicolaescu2016}以 YATA 算法平衡性能与正确性，Automerge\cite{kleppmann2017}把 CRDT 语义推广到 JSON 文档。文献\parencite{attiya2016}给出了协同文本编辑的复杂度下界，说明单次插入的对数级开销难以避免。
 
-因果树可看作序列 CRDT 的一个特例：原子之间的因果边构成树，按定序规则的前序遍历即给出文档顺序。与 Logoot 类的标识符插值不同，因果树把“谁插在谁后面”直接编码为一条边，不预分配稠密键，因而天然支持嵌套结构。表~\ref{tab:comparison} 从五个维度对比了几类典型方案。
+因果树可看作序列 CRDT 的特例：原子间的因果边构成有向树，按兄弟定序规则的前序遍历即给出文档线性序。与 Logoot 类的标识符插值不同，因果树把“谁插在谁后面”直接编码为因果边，不预分配稠密键，因而天然支持嵌套与区间结构。表~\ref{tab:comparison} 对比了几类典型协同编辑方案，表~\ref{tab:transformations} 则概括了本文相对经典因果树\cite{grishchenko2010}所作的三项工程化改造及其收益与代价。
 
 \begin{table}[htbp]
   \caption{典型协同编辑方案对比}
   \label{tab:comparison}
   \begin{yptablebody}
-    \begin{tabularx}{\linewidth}{l>{\hsize=1.30\hsize\raggedright\arraybackslash}Xc>{\hsize=0.85\hsize\raggedright\arraybackslash}X>{\hsize=0.85\hsize\raggedright\arraybackslash}X}
+    \begin{tabularx}{\linewidth}{l>{\hsize=1.18\hsize\raggedright\arraybackslash}Xc>{\hsize=0.84\hsize\raggedright\arraybackslash}X>{\hsize=0.98\hsize\raggedright\arraybackslash}X}
       \toprule
-      \multicolumn{1}{c}{\textbf{方案}} & \multicolumn{1}{c}{\textbf{一致性维护方式}} & \textbf{中心服务器} & \multicolumn{1}{c}{\textbf{元数据开销}} & \multicolumn{1}{c}{\textbf{结构化内容支持}} \\
+      \multicolumn{1}{c}{\textbf{方案}} & \multicolumn{1}{c}{\textbf{一致性维护方式}} & \textbf{合并协调中心} & \multicolumn{1}{c}{\textbf{元数据开销}} & \multicolumn{1}{c}{\textbf{结构化内容支持}} \\
       \midrule
       OT\parencite{ellis1989,sun1998,he2018} & 服务端转换并发操作 & 必需 & 低（仅操作） & 需逐类设计转换函数 \\
       AST\parencite{he2018} & 操作携带文档地址 & 必需 & 中（含逆操作） & 较弱 \\
-      序列 CRDT\parencite{preguica2009,weiss2009,nicolaescu2016} & 位置标识符全序 & 可选 & 中（每字符一标识） & 一维序列 \\
-      因果树\parencite{baboulevitch2018} & 因果边＋定序规则 & 可选 & 高（每原子六字段） & 天然支持树形 \\
-      本文实现 & 因果树＋站点映射＋优先级原子 & 可选 & 高（定长编码压缩） & 文本与矢量图形 \\
+      序列 CRDT\parencite{preguica2009,weiss2009,nicolaescu2016} & 位置标识符全序 & 无需 & 中（每字符一标识） & 一维序列 \\
+      经典因果树\parencite{grishchenko2010} & 因果边＋知晓向量＋前序定序 & 无需 & 高（长标识＋向量） & 树形文本/超文本 \\
+      本文实现 & 因果树＋站点映射＋优先级原子 & 无需（可用云中继） & 中高（定长/变长压缩） & 文本、矢量图形与构件 \\
       \bottomrule
     \end{tabularx}
-    \tablenote{元数据开销指每个被编辑对象随文档长期保存的额外字段量级；“可选”表示既支持 P2P 同步，也可借助云存储中继。}
-    \tablesource{据文献\parencite{ellis1989,sun1998,he2018,preguica2009,weiss2009,nicolaescu2016,baboulevitch2018}及本文实现整理。}
+    \tablenote{元数据开销指随文档长期保存的额外历史字段量级；本文方案允许以云存储作无状态状态包中继，但合并层不依赖协调中心。}
+    \tablesource{据文献\parencite{ellis1989,sun1998,he2018,preguica2009,weiss2009,nicolaescu2016,grishchenko2010,baboulevitch2018}及本文设计整理。}
+  \end{yptablebody}
+\end{table}
+
+\begin{table}[htbp]
+  \caption{本文相对经典因果树的三项工程化改造及权衡}
+  \label{tab:transformations}
+  \begin{yptablebody}
+    \begin{tabularx}{\linewidth}{>{\hsize=0.75\hsize\raggedright\arraybackslash}X>{\hsize=1.10\hsize\raggedright\arraybackslash}X>{\hsize=1.15\hsize\raggedright\arraybackslash}X}
+      \toprule
+      \multicolumn{1}{c}{\textbf{经典模型痛点}} & \multicolumn{1}{c}{\textbf{工程化改造}} & \multicolumn{1}{c}{\textbf{收益与引入代价}} \\
+      \midrule
+      直接以 UUID 作站点键导致原子体积与键比较开销大 & 有序站点索引表 \texttt{(clock, UUID)} 映射为定长整数下标 & 显著压缩原子元数据并加速站点比较；代价是跨修订合并前需站点号重映射 \\
+      每次操作重算全局知晓向量代价高（$O(N)$）且复杂 & 织线（weft）+ 单亲因果边 + Lamport 逻辑时钟 & 已知性判定降至$O(1)$、协议仅需本地时钟自增；代价是删插竞争按时间戳裁决，不保操作意图 \\
+      并发插入挤入删除前导致已删内容“复活” & 引入“无子”标记与优先级原子（删除为 1、常规为 0） & 保证删除恒紧随被删原子成块排列；代价是高优先级兄弟与常规兄弟混排时需扫描跳过 \\
+      \bottomrule
+    \end{tabularx}
+    \tablesource{本文设计整理，工程思路参考自文献\parencite{baboulevitch2018}。}
   \end{yptablebody}
 \end{table}
 
@@ -81,11 +151,13 @@ CRDT 分为基于状态的收敛复制数据类型（CvRDT）与基于操作的�
 
 \subsection{设计目标与约束}
 
-系统面向“离线优先”的协作场景，目标可归纳为三点：收敛性优先，只要站点最终收到相同的原子集合，文档就收敛到同一状态；拓扑无关，不假设中心服务器，既支持点对点直连，也支持以云存储作为中继；多类型复用，同一套核心机制同时支撑协同文本与矢量图形。相应地系统放弃两项能力：不做垃圾回收，删除以墓碑形式保留；不强求操作意图一致性，冲突由固定定序规则裁决，接受“重排序”而非“保持原意”。
+系统面向“离线优先”的多端协作场景，核心目标归纳为三点：（1）\textbf{收敛性优先}，只要各站点最终持有相同的原子集合并满足前驱约束，其文档状态与可见视图必然完全一致；（2）\textbf{核心层去中心化}，CRDT 合并与冲突裁决不依赖中心协调服务器，既支持局域网点对点直连，也支持将云存储作为无状态同步中继；（3）\textbf{多类型复用}，同一核心树引擎同时支撑协同文本、矢量图形与通用状态构件。相应地，系统主动放弃两项能力：不做自动垃圾回收，删除以墓碑原子永久保留；不强求操作意图一致性，并发冲突由固定定序规则确定性裁决。
+
+需要特别说明“无中心协调”与“云存储中继”的架构一致性：在广域网应用中若借助云服务（如托管对象存储或云端记录同步）转发数据，云端仅作为异步持久化信箱与字节流中继通道，不负责生成全局操作全序、不运行 OT 转换函数，也不裁决原子前后次序；所有冲突消解与状态收敛完全由各客户端的 CRDT 核心层独立完成。
 
 \subsection{分层架构}
 
-如图~\ref{fig:arch} 所示，系统自下而上分为四层。传输与序列化层把 CRDT 状态编码为紧凑字节流并驱动同步：状态复制只需传输“对方尚未知晓的原子”，该层因此以织线判断差集，并借二进制编码压缩原子字段。CRDT 核心层是收敛性的来源，包含站点索引、织线与原子序列三个构件，其唯一对外契约是“合并后收敛”。数据类型层把核心能力封装为可用类型：协同文本把字符编码为原子并映射为可变字符串，矢量图形把形状、控制点与操作编码为不同优先级的原子，寄存器映射与计数器则提供通用构件。应用层包含 macOS 协同模拟器与 iOS 文本编辑器，后者以云存储同步文档并支持实时共享。
+如图~\ref{fig:arch} 所示，系统自下而上分为四层。传输与序列化层把 CRDT 状态编码为紧凑字节流并驱动同步：状态复制只需传输“对方尚未知晓的增量或完备状态快照”，该层因此以完整化织线判断超集关系，并借变长二进制编码压缩原子字段。CRDT 核心层是收敛性的来源，包含站点索引、织线与有序原子序列三个构件，唯一对外契约是“对良构状态合并后必然收敛”。数据类型层把核心树能力封装为应用接口：协同文本把 UTF-16 码元编码为原子并映射为可变字符串，矢量图形把形状、控制点、区间操作与属性编码为不同约束的原子，寄存器映射与计数器提供通用构件。应用层包含多端协同原型界面与本文用于定量验证的可复现测试驱动。
 
 \begin{figure}[htbp]
   \centering
@@ -96,23 +168,61 @@ CRDT 分为基于状态的收敛复制数据类型（CvRDT）与基于操作的�
 
 \subsection{复制与同步协议}
 
-系统采用状态复制而非操作复制，同步协议可概括为“判差—编码—合并”。发送方在编码前自增本地 Lamport 计数器\cite{lamport1978}，使该次发送在因果上晚于其已知的全部事件；接收方解码后先校验远端与本地状态是否合法，再按织线判断是否需要合并，需要时调用集成算法并把计数器取最大值。由于合并是幂等的，重复投递与乱序到达都不会破坏收敛性，协议因此不需要确认与重传机制。
+系统采用基于状态（CvRDT）的复制协议，单轮同步概括为“判差—校验—编码—合并”。发送方在生成本地原子或发送状态前自增本地 Lamport 计数器\cite{lamport1978}，使新原子在因果上晚于发送方已知的全部事件。接收方解码字节流后，首先执行前置完整性校验，确认远端与本地均无缺失前驱或顺序违例；随后利用完整化织线判断远端是否已被本地超集包含，仅当存在未知原子时才触发站点重映射与双指针归并，并在合并结束时取双方 Lamport 计数器极大值。由于合并满足交换律、结合律与幂等律，状态包在网络中的重复投递与乱序到达均不破坏收敛性，协议层无需确认重传与全序广播；但若网络传输的是未经因果闭合截断的残缺片段导致缺失前驱，接收方将在入口校验阶段拒绝集成而非强行合并（详见第~\ref{subsec:merge} 节）。
 
-\section{核心数据结构}
+\section{核心数据结构与定序规则}
 
-\subsection{原子与因果依赖}
+\subsection{原子结构与因果约束}
 
-系统的最小复制单位是原子，字段包括：所在站点号 $s$、因果前驱所在站点号 $s_c$、该站点上的自增序号 $i$、前驱序号 $i_c$、Lamport 时间戳 $t$ 以及原子值 $v$。由 $(s, i)$ 构成的原子标识全局唯一，由 $(s_c, i_c)$ 构成的因果边指向父原子。全部原子因此在逻辑上构成一棵以虚拟根为祖先的有向树：父原子先于子原子被创建，子原子只能看到其祖先。这一单亲结构使因果树无需为每个操作保存全网已知事件的向量；原子标识的字典序只用于给“互不可比”的原子安排临时次序，无结构语义。原子值还须满足两个可选约束：“无子”（childless）表达“其后不应再有子节点”的终止型操作，优先级（priority）表达“必须紧跟父节点被遍历”的操作，典型如删除。
+系统的最小复制单位是原子（Atom），每个原子包含如表~\ref{tab:atom-fields} 所示的 6 个核心字段。任意原子 $a$ 由二元组 $\mathrm{id}(a)=(s, i)$ 在全网全局唯一标识，其中 $s$ 为站点索引号，$i \ge 0$ 为该站点本地单调自增的序号（每站点构成一条连续的“纬线”，序号从 $0$ 起无空洞递增）。因果边 $\mathrm{cause}(a)=(s_c, i_c)$ 指向 $a$ 的直接因果前驱（父原子）。虚拟根原子固定定义为 $r_0 = (0, 0, 0, 0, 1, \mathrm{null})$，位于站点 $0$（控制站点）第 $0$ 位。
+
+\begin{table}[htbp]
+  \caption{原子数据结构字段与不变式约束}
+  \label{tab:atom-fields}
+  \begin{yptablebody}
+    \begin{tabularx}{\linewidth}{lcl>{\raggedright\arraybackslash}X}
+      \toprule
+      \textbf{字段} & \textbf{类型} & \multicolumn{1}{c}{\textbf{含义}} & \multicolumn{1}{c}{\textbf{语义与不变式约束}} \\
+      \midrule
+      $s$ & \texttt{uint16} & 产生该原子的本地站点号 & $0 \le s < S$；$s=0$ 仅用于虚拟根 $r_0$ \\
+      $i$ & \texttt{int32} & 该站点上的自增操作序号 & 同站点内按 $0, 1, 2, \dots$ 连续递增 \\
+      $s_c$ & \texttt{uint16} & 父原子的站点号 & 构成因果边起点；$\mathrm{cause}(r_0)=(0,0)$ \\
+      $i_c$ & \texttt{int32} & 父原子的站点内序号 & 非根原子的 $\mathrm{cause}(a)=(s_c,i_c)$ 必须存在且可先达 \\
+      $t$ & \texttt{int32} & Lamport 逻辑时间戳 & 严格因果单调：非根原子恒满足 $t(a) > t(\mathrm{cause}(a))$ \\
+      $v$ & 泛型枚举 & 原子值负载与附加约束 & 携带 $\mathrm{priority}\in\mathbb{N}$ 与 $\mathrm{childless}\in\{\mathrm{true},\mathrm{false}\}$ \\
+      \bottomrule
+    \end{tabularx}
+    \tablesource{本文核心数据模型定义。}
+  \end{yptablebody}
+\end{table}
+
+原子值 $v$ 须声明两个结构性属性：（1）\textbf{无子（$\mathrm{childless}$）}：若父原子 $p$ 满足 $p.\mathrm{childless}=\mathrm{true}$，则合法状态中不允许任何原子以 $p$ 为父；（2）\textbf{优先级（$\mathrm{priority}$）}：非负整数优先级（删除与控制操作为 $1$，常规插入为 $0$），用于约束兄弟节点间的紧邻排列。全体合法原子通过 $\mathrm{cause}$ 边构成以 $r_0$ 为根的有向无环树；该单亲设计免除了每原子携带 $O(S)$ 长度版本向量的开销。
 
 \subsection{站点标识映射}
 
-若直接以设备 UUID 作为站点键，每个原子都要携带长字符串，且站点增多会使键比较代价上升。系统因此引入一层站点索引：每个站点以（注册时钟，UUID）二元组为排序键登记到有序表，表下标即站点号，以定长整数存储。注册时钟保证“先入网者编号更小”，UUID 只作为同一时钟下的决胜项，使任意两个站点合并索引后得到完全一致的编号；控制站点固定为 0 号位，代表“无站点”。
+若直接以长设备 UUID 作为站点键，不仅每个原子需携带两个 UUID 造成显著冗余，而且并发增删站点时比较代价高。系统为此维护一张全局有序的站点索引表（\texttt{SiteIndex}）：每个设备以 $\mathrm{key} = (\mathrm{clock}, \mathrm{UUID})$ 二元组为排序键登记到有序数组，其数组下标 $s \in \{0, 1, \dots, S-1\}$ 即为该设备对应的定长站点号。排序规则为严格的字典序升序：
+\[
+(\mathrm{clk}_1, u_1) < (\mathrm{clk}_2, u_2) \iff \bigl(\mathrm{clk}_1 < \mathrm{clk}_2\bigr) \lor \bigl(\mathrm{clk}_1 = \mathrm{clk}_2 \land u_1 < u_2\bigr)\text{。}
+\]
+控制站点固定占据下标 $0$，键为 $(0, \text{""})$。注册时钟使先加入协作的站点通常获得更小且更稳定的低位编号，UUID 在时钟相同时充当唯一决胜项，保证任意两个副本将各自站点表合并后，所有相同 UUID 的排序次序完全一致。
 
 \subsection{织线、纬线与规范线性序}
 
-为描述“某站点已收到哪些原子”，系统为每个站点维护一个最大序号，全部站点的最大序号构成织线（weft），按站点号展开即得到每条“纬线”上已完成的原子数量。判定某原子是否已知只需一次查表：当且仅当该原子序号不超过其站点的织线值时，它已被收入。织线因此成为判断“是否需要同步”与“能否快进”的核心索引。
+为刻画“副本当前已接收哪些原子”，系统为每个站点号 $s$ 维护已收入的最大原子序号，构成局部织线（\texttt{LocalWeft}）向量 $W_{\mathrm{loc}}[s] \in \mathbb{Z}_{\ge -1}$（未收录任何原子的站点取 $\mathrm{NullIndex} = -1$）。判定原子 $(s, i)$ 是否已知只需 $O(1)$ 查表：当且仅当 $i \le W_{\mathrm{loc}}[s]$ 时，该原子已存在于本地。
 
-原子序列以连续内存保存，并始终满足“父原子位于子原子之前”。这一不变式使文档顺序可由树唯一确定：对任意两个兄弟原子，先按优先级比较，优先级相同则比较 Lamport 时间戳，时间戳相同则比较站点号，由此得到一个与到达顺序无关的全序。该全序与“父先于子”的约束共同定义了唯一的规范线性序，也就是文档内容。图~\ref{fig:tree-order} 展示了一棵典型的因果树及其线性化结果。
+原子序列 $\mathcal{A} = [a_0, a_1, \dots, a_{N-1}]$ 以连续数组保存，并严格维持如下树形前序（preorder）不变式：
+\begin{enumerate}
+  \item \textbf{祖先先序性}：对任意非根原子 $a$，其父原子 $\mathrm{cause}(a)$ 在 $\mathcal{A}$ 中的下标严格小于 $a$ 的下标；
+  \item \textbf{因果块连续性}：任意原子 $a$ 及其全体后代原子在 $\mathcal{A}$ 中形成一段连续子区间，称为以 $a$ 为根的因果块 $\mathrm{block}(a)$；
+  \item \textbf{兄弟严格降序}：对任意具有相同父原子（$\mathrm{cause}(a_1) = \mathrm{cause}(a_2)$）的两个不同兄弟原子 $a_1 \neq a_2$，定义二元先序关系 $\prec_{\mathrm{sib}}$ 为三元组 $(\mathrm{priority}, t, s)$ 的\textbf{严格字典序降序}：
+  \begin{equation}
+    a_1 \prec_{\mathrm{sib}} a_2 \iff \bigl(\mathrm{prio}(a_1),\, t(a_1),\, s(a_1)\bigr) >_{\mathrm{lex}} \bigl(\mathrm{prio}(a_2),\, t(a_2),\, s(a_2)\bigr)\text{，}
+    \label{eq:sibling-order}
+  \end{equation}
+  其中优先级高者优先，同优先级下 Lamport 时间戳较大者（较晚发生）优先，时间戳亦相同时站点号较大者优先。同一站点生成的任意两原子因序号与时间戳均严格递增，不可能出现三元组完全相等的情形，故 $\prec_{\mathrm{sib}}$ 构成同父兄弟集合上的严格全序。
+\end{enumerate}
+
+由前序不变式与式~\eqref{eq:sibling-order} 唯一确定的数组排列即为文档的\textbf{规范线性序（canonical weave order）}。图~\ref{fig:tree-order} 展示了一棵典型因果树及其线性化结果：根节点下兄弟 \texttt{b1}（站点 $b$，$t=1$）与 \texttt{a1}（站点 $a$，$t=1$）依站点降序（$b > a$）排列，\texttt{a1} 下兄弟 \texttt{a2}（$t=2$）与 \texttt{c1}（$t=1$）依时间戳降序（$2 > 1$）排列，故线性序为 $\text{根} \to \texttt{b1} \to \texttt{a1} \to \texttt{a2} \to \texttt{c1}$。
 
 \begin{figure}[htbp]
   \centering
@@ -121,67 +231,32 @@ CRDT 分为基于状态的收敛复制数据类型（CvRDT）与基于操作的�
   \label{fig:tree-order}
 \end{figure}
 
-\subsection{兄弟定序与优先级原子}\label{subsec:sibling-order}
+\subsection{并发比较规则与删插意图边界反例}\label{subsec:counterexample}
 
-合并时须判断两个互不知晓的原子谁先谁后，且不能查询对方状态。系统为此实现两级比较：先沿两条因果链上溯找到最近公共祖先，把问题归约为“公共祖先下的两个兄弟谁先”，再施加定序规则；若一条链是另一条的前缀，则二者存在因果关系，直接判定包含关系而无需比较。优先级规则则用于解决一类结构性冲突：删除必须被视为“父原子之后的第一个子”，否则后到的插入可能挤到删除之前，使被删内容“复活”。系统因此把删除的优先级设为 1、其余为 0，比较时令高优先级者先；当插入新原子而父原子之后紧跟优先兄弟时，插入点会跳过这些兄弟，从而保证删除仍在其原位。该规则以固定优先级替代经典因果树的“awareness 重算”，代价是删除与其后插入的次序由时间戳而非因果决定，可能出现“并发插入落在被删区间之外”的偏差（见第~\ref{sec:limitations} 节）。
+状态合并时需在不知道全局顺序的前提下判定两个分属不同分支的原子的先后。根据规范线性序的前序定义，任意两合法原子 $a_1, a_2$ 的比较算子 $\mathrm{cmp}(a_1, a_2)$ 按两级规则执行：
+\begin{enumerate}
+  \item 若 $\mathrm{id}(a_1) = \mathrm{id}(a_2)$，返回 $\mathrm{Equal}$；若其一为虚拟根 $r_0$，则 $r_0$ 排在前面；
+  \item 否则分别沿 $\mathrm{cause}$ 链回溯至根得到祖先路径 $P(a_1)$ 与 $P(a_2)$。若 $P(a_1)$ 为 $P(a_2)$ 的真前缀（$a_1$ 为 $a_2$ 的祖先），则 $a_1$ 排前；反之 $a_2$ 排前；若互不为前缀，则设二者分叉于最近公共祖先 $p = \mathrm{LCA}(a_1, a_2)$，取 $p$ 之下包含 $a_1, a_2$ 的直接子节点 $u_1, u_2$（$\mathrm{cause}(u_1)=\mathrm{cause}(u_2)=p$），直接以 $\prec_{\mathrm{sib}}(u_1, u_2)$ 裁决先后。
+\end{enumerate}
+
+优先级规则用于解决删除冲突：将删除原子的优先级设为 $1$、常规插入设为 $0$，则删除在同父兄弟中恒优先于常规插入。当本地插入常规原子时，插入点跳过父原子之后连续的优先兄弟，保证删除紧邻父原子。然而，以固定优先级和 Lamport 时间戳替代经典因果树的“知晓向量重算”，会使删除与并发插入的相对位置由局部因果链与时间戳决定，进而触发\textbf{“并发插入落在被删或被替换区间之外”}的操作意图偏差。下面给出经第~\ref{sec:eval} 节验证台执行确认的两组最小反例：
+
+\begin{itemize}
+  \item \textbf{反例 A（区间替换与并发插删，9 原子最小序列）}：设初始已同步文档为 \texttt{"abcd"}，由站点 $s_1$ 依次插入，因果链为 $r_0 \to a(1,0,t=2) \to b(1,1,t=3) \to c(1,2,t=4) \to d(1,3,t=5)$。此后两副本离线并发编辑：（1）$s_1$ 选中并删除区间 \texttt{"bc"}（生成 $\mathrm{del}_b=(1,4,\mathrm{cause}=b,t=6,\mathrm{prio}=1)$ 与 $\mathrm{del}_c=(1,5,\mathrm{cause}=c,t=7,\mathrm{prio}=1)$），再在原位（$a$ 后）插入替代字符 \texttt{'Y'}（$(1,6,\mathrm{cause}=a,t=8,\mathrm{prio}=0)$），$s_1$ 本地视图为 \texttt{"aYd"}；（2）$s_2$ 并发在 $b$ 与 $c$ 之间插入 \texttt{'X'}（$(2,0,\mathrm{cause}=b,t=6,\mathrm{prio}=0)$），$s_2$ 本地视图为 \texttt{"abXcd"}。合并后，在公共父节点 $a$ 下，兄弟 $\texttt{'Y'}(t=8)$ 与 $\texttt{'b'}(t=3)$ 按式~\eqref{eq:sibling-order} 降序比较得 $\texttt{'Y'} \prec_{\mathrm{sib}} \texttt{'b'}$，规范序列为：
+  \[
+  r_0 \to a \to \texttt{Y} \to b \to \mathrm{del}_b \to \texttt{X} \to c \to \mathrm{del}_c \to d\text{，}
+  \]
+  最终可见文本为 \textbf{\texttt{"aYXd"}}。可见，本应落入被替换区间 \texttt{"bc"} 内部的 \texttt{'X'} 未被删除吞并，反而越过替代字符 \texttt{'Y'} 残留在后；即使 $s_1$ 仅纯删除 \texttt{"bc"}（不插 \texttt{'Y'}），合并结果亦为 \texttt{"aXd"}，同样保留了被删区间内部的并发插入。
+  \item \textbf{反例 B（时间戳偏差导致插入跨过部分删除子区间）}：若初始为 \texttt{"ad"}（$a$ 在 $t=2$、$d$ 在 $t=3$），$s_1$ 在别处编辑后时钟升至 $t=5$，再于 $a$ 后插入 \texttt{"bc"}（$t=6,7$），由 $s_3$ 接收后删除 \texttt{'b'}（$t=8$）得到 \texttt{"acd"}；与此同时，长期离线处于 \texttt{"ad"} 的 $s_2$ 以更低时间戳（$t=4$）紧贴 $a$ 后插入 \texttt{'X'}（$\mathrm{cause}=a$）得到 \texttt{"aXd"}。合并后因 $t(b)=6 > t(\texttt{X})=4$，在 $a$ 下 $\texttt{'b'}$ 整个因果块排在 \texttt{'X'} 之前，最终可见文本变为 \textbf{\texttt{"acXd"}}：\texttt{'X'} 本欲紧贴 $a$ 后插入，却因时间戳落后而落在了未删子字符 \texttt{'c'} 之后。
+\end{itemize}
+
+上述反例表明，本算法\textbf{不满足 CCI 模型中的操作意图一致性}，其工程取舍在于用确定性全序与可预测的低复杂度合并替代高昂的意图维护开销。
 
 \subsection{文本原子层}
 
-文本层把每个 UTF-16 码元编码为一个原子，原子值是一个三态枚举：空、插入（携带码元）、删除。插入原子以光标前一个可见原子为父；删除原子以被删原子为父且自身“无子”，从而在同一位置形成“插入—删除”的父子对。可见性由此可判定：一个插入原子只有在它之后不紧跟删除原子时才是可见的。删除总以被删字符为父，而父原子最前子位置已被插入占用，故“紧跟”在规范线性序中良定义。
+协同文本层将每个 UTF-16 码元封装为一个原子，其值取三态枚举：空（\texttt{NULL}，用于虚拟根或占位哨兵）、插入（\texttt{INSERT(ch)}，携带单个码元，优先级 $0$，非无子）与删除（\texttt{DELETE}，优先级 $1$，无子）。插入原子以光标前一个可见原子（行首时为 $r_0$）为父；删除原子则以\textbf{被删插入原子 $a$ 本身}为父。
 
-\section{关键算法与正确性}
-
-\subsection{本地插入}
-
-本地插入的目标是把新原子放入满足不变式的唯一位置。算法先定位父原子在序列中的下标，再把新原子插入父原子之后的第一位，即作为“最前子”插入。若父原子之后紧跟优先级更高的兄弟，则继续向后跳过。该过程需一次正向扫描，单次插入代价为 $O(N)$（$N$ 为序列长度）。插入完成后系统更新缓存：按父原子所在的站点视图与织线，使“最近原子”查询保持常数时间；整个过程不重算全局知晓向量，这是该实现对经典因果树最主要的简化。
-
-\subsection{状态合并}
-
-合并算法把两份已排序的原子序列归并为一份，并在归并中顺带完成校验。设本地与远端序列为 $L$ 与 $R$，双指针 $i$、$j$ 自首部推进，每一步按六种情形分派：某一侧耗尽则提交另一侧余部；两个原子标识相同则提交其一并双指针推进；二者是同一父下的兄弟则按~\ref{subsec:sibling-order} 节规则提交较小者；本地织线已包含远端原子则快进本地指针直至追上；反之快进远端；互不知晓且不可比则以最近公共祖先的比较结果为序，把本方一段因果块整体拷贝过去。最后一类是算法的关键：因果块内原子必然连续且有序，整块拷贝避免了对每个原子的重复比较。
-
-设序列长度为 $W$、单次不可比判定所扫描的因果块长度为 $c$，则合并的时间复杂度为 $O(W\cdot c)$，最坏情形下退化为平方级。作者指出，若为每个原子预计算序列下标，不可比判定可降为对数级，总代价降为 $O(W\cdot\log W)$，且校验可在同一次遍历中完成；该优化尚未实现，是本文指出的主要工程改进方向之一。合并结束后系统写回新序列、按站点重排视图缓存，并以取最大值的方式合并双方的 Lamport 计数器。合并过程不做业务层冲突判断：删除语义与层级约束都在原子值生成阶段确定，新增数据类型无需修改合并算法。
-
-\subsection{站点重映射}
-
-当两个此前互不知晓的站点首次互联时，各自的索引可能对同一批站点给出不同编号：本地索引中编号 $a$ 对应的 UUID，在远端索引中可能对应 $b$。系统因此把“索引合并”与“原子合并”分为两步：先归并两份索引并记录首个差异位置，据此建立双向映射表；再按映射表改写原子中的站点号与前驱站点号；最后合并索引与序列。
-
-重映射还带来一个副作用：同一站点在不同修订中的编号可能不同，跨修订比较不能直接使用站点号。系统为此提供“完整化织线”操作——把所有已知站点的织线补齐（未知站点填 $-1$），使织线可在不同修订间按 UUID 比较，这也是判断“某修订是否为另一修订超集”的基础。
-
-\subsection{收敛性论证}
-
-收敛性的核心命题是：若两个站点最终持有相同的原子集合，则二者的规范线性序相同。证明依赖三点。其一，规范序由原子自身的字段决定：任意两个原子要么有因果关系（由标识与因果边唯一确定先后），要么无因果关系（由优先级、时间戳、站点号唯一确定先后），不存在第三态，故全序唯一。其二，插入不破坏唯一性：新原子只能插入其父原子之后，且该位置由定序规则唯一确定。其三，合并是集合求并：算法逐原子比较，既不丢弃也不复制原子，其结果恰为两集合之并的规范序。由归纳法，任意次合并后各站点序列相同，即收敛。
-
-工程上，系统以两道检查兜底：集成前调用校验，确认每个原子的因果前驱先于其自身出现、织线与序列自洽；合并中以断言捕捉“不可比却被判为相等”等逻辑错误。作者要求核心层的合并“永不失败”，把业务层可能的非法操作交由上层断言处理，使崩溃点尽可能靠近缺陷来源。
-
-\subsection{复杂度汇总}
-
-表~\ref{tab:complexity} 汇总了主要操作的时间代价。系统的开销集中在三处：插入时的序列搬移、合并时的因果块扫描，以及文本层为定位字符而进行的“字符序号—原子标识”换算。前两者可通过预计算下标与区间树优化，后者则需为文本层维护独立的索引结构，是现有实现明确承认的性能短板。
-
-\begin{table}[htbp]
-  \caption{主要操作的时间复杂度}
-  \label{tab:complexity}
-  \begin{yptablebody}
-    \begin{tabularx}{\linewidth}{lc>{\raggedright\arraybackslash}X}
-      \toprule
-      \multicolumn{1}{c}{\textbf{操作}} & \textbf{复杂度} & \multicolumn{1}{c}{\textbf{说明}} \\
-      \midrule
-      本地插入原子 & $O(N)$ & 定位父原子后整体搬移，$N$ 为序列长度 \\
-      状态合并 & $O(W\cdot c)$ & $W$ 为序列长度，$c$ 为因果块长度 \\
-      站点索引插入 & $O(S)$ & $S$ 为站点总数 \\
-      文本可见性重算 & $O(N)$ & 每次修改后全量扫描一次 \\
-      字符位置换算 & $O(S\times N)$ & 需按站点视图定位，为现有实现短板 \\
-      \bottomrule
-    \end{tabularx}
-    \tablenote{合并若能预计算原子下标，可降为 $O(W\cdot\log W)$。}
-    \tablesource{据本文实现源码整理。}
-  \end{yptablebody}
-\end{table}
-
-\section{面向应用的数据类型}
-
-\subsection{协同文本}
-
-文本层需要在“可变字符串”这一经典接口下隐藏 CRDT 语义，使既有编辑器代码无需改动。实现方式是让字符串对象持有核心层的文档，并缓存一份“当前可见字符”的切片：任何修改后缓存失效，下次访问时重建——顺序扫描原子序列，遇到插入原子即统计其后紧跟的删除原子个数，为零则记入可见列表。由于删除者恒紧随被删原子，该扫描为单遍，代价 $O(N)$。字符替换是最复杂的操作：先确定锚点（区间起点为 0 时取序列首原子，否则取区间前一个可见原子），再把新内容按码元逐个插入、每个新原子以上一个字符为父形成链，并对被删原子各生成一个以其自身为父的删除原子。这一“锚点＋字符链＋墓碑”的写法使一次多字符粘贴等价于若干次单字符插入，保证任意时刻的中断都不破坏结构；代价是粘贴 $k$ 个字符需 $O(k)$ 次插入。图~\ref{fig:text-layout} 给出了原子布局与可见性判定的示意。
+在此定义下，“删除紧跟被删字符”在规范线性序中严格良定义：设插入原子为 $a$，由于所有删除 $a$ 的操作均以 $a$ 为直接父节点，其优先级 $1$ 严格高于任何以 $a$ 为父的后续插入原子（优先级 $0$），且每个删除原子自身标记为 $\mathrm{childless}=\mathrm{true}$（不包含任何后代子树）。因而在前序遍历中，所有针对 $a$ 的并发删除原子必然成块紧随 $a$ 之后出现，排在任意以 $a$ 为父的新插入原子之前。据此只需单遍扫描数组即可确定任意插入原子 $a$ 的可见性：统计紧跟在 $a$ 之后连续出现的删除原子个数 $d$，当且仅当 $d = 0$ 时 $a$ 可见。图~\ref{fig:text-layout} 展示了该布局与判定过程：父节点 \texttt{H} 下的子原子 \texttt{o}（$t=4$）与 \texttt{i}（$t=2$）按时间戳降序排列，删除原子 $\times$ 以 \texttt{i} 为父紧跟其后，扫描判定可见文本为 \texttt{"Ho"}。
 
 \begin{figure}[htbp]
   \centering
@@ -190,44 +265,434 @@ CRDT 分为基于状态的收敛复制数据类型（CvRDT）与基于操作的�
   \label{fig:text-layout}
 \end{figure}
 
-这一实现选择带来的直接限制是：文本层不适合直接承载大文件编辑。作者在源码中亦指出，字符索引换算为 $O(S\times N)$，需以区间树或跳表替换线性扫描；在补上索引结构之前，文本层更适合数万字符量级的文档。
+\section{关键算法、收敛性证明与复杂度分析}
+
+\subsection{本地插入算法}
+
+本地插入算法 \texttt{InsertLocal}（见算法~\ref{alg:insert}）将合法新原子 $a$ 嵌入序列 $\mathcal{A}$ 并保持规范线性序不变式。算法先校验父原子 $p$ 存在、非无子且满足 $t(a) > t(p)$，随后从 $p$ 的下标之后正向扫描同父兄弟：凡满足 $c \prec_{\mathrm{sib}} a$ 的已有兄弟 $c$，利用 \texttt{CausalBlockEnd} 跳过其整个因果块 $\mathrm{block}(c)$，直至遇到不先于 $a$ 的兄弟或离开 $p$ 的子树即执行插入，并更新织线 $W_{\mathrm{loc}}$ 与本地 Lamport 时钟。
+
+\begin{algorithm}[htbp]
+  \caption{本地原子插入算法（\texttt{InsertLocal}）}
+  \label{alg:insert}
+  \KwIn{本地织线序列 $\mathcal{A}$、局部织线 $W_{\mathrm{loc}}$、本地时钟 $T$、待插原子 $a$}
+  \KwOut{插入下标 $\mathrm{idx}$，更新后的 $\mathcal{A}, W_{\mathrm{loc}}, T$}
+  在 $\mathcal{A}$ 中定位父原子 $p$（$\mathrm{id}(p)=\mathrm{cause}(a)$）的下标 $\mathrm{pIdx}$；\\
+  \lIf{$p$ 不存在 \textbf{或} $p.\mathrm{childless}=\mathrm{true}$ \textbf{或} $t(a)\le t(p)$}{抛出校验异常}
+  $\mathrm{insIdx} \leftarrow \mathrm{pIdx} + 1$；\\
+  \While{$\mathrm{insIdx} < |\mathcal{A}|$}{
+    $c \leftarrow \mathcal{A}[\mathrm{insIdx}]$；\\
+    \lIf{$\mathrm{cause}(c) \neq \mathrm{id}(p)$}{\textbf{break}\tcp*[f]{已离开父节点 $p$ 的直接子树}}
+    \eIf{$c \prec_{\mathrm{sib}} a$}{
+      $\mathrm{insIdx} \leftarrow \mathrm{CausalBlockEnd}(\mathcal{A}, \mathrm{insIdx})$ \tcp*{按式\eqref{eq:sibling-order}降序跳过兄弟因果块}
+    }{
+      \textbf{break}；
+    }
+  }
+  在 $\mathcal{A}[\mathrm{insIdx}]$ 处插入 $a$；\\
+  $W_{\mathrm{loc}}[a.s] \leftarrow \max(W_{\mathrm{loc}}[a.s], a.i)$；\quad $T \leftarrow \max(T, t(a))$；\\
+  \KwRet $\mathrm{insIdx}$；
+\end{algorithm}
+
+由于向连续数组中间插入元素需要搬移后续元素，且定位父原子及跳过优先兄弟需线性扫描，单次 \texttt{InsertLocal} 的最坏与平均时间复杂度均为 $O(N)$（$N$ 为当前历史原子总数）。实现中另以每站点视图缓存维护各站点末位原子引用，使获取某站点最近一次操作保持 $O(1)$；整个过程不重算知晓向量，这是相对经典因果树最核心的简化。
+
+\subsection{状态合并算法、缺前驱边界与索引优化}\label{subsec:merge}
+
+状态合并算法 \texttt{Integrate} 将两份已按站点表对齐并各自有序的原子序列 $L$ 与 $R$ 归并为单一序列（见算法~\ref{alg:merge}）。主循环使用双指针 $i, j$ 协同推进，每次比较按六类情形分派：（1）任一侧耗尽则将另一侧余部直接追加；（2）双指针指向相同原子标识则仅提交一份并双指针推进；（3）任一侧指向虚拟根 $r_0$ 则先行提交；（4）若本地织线已包含远端原子 $R[j]$，则快进本地指针 $i$ 提交此前缀直至追上 $R[j]$；（5）对称地，若远端织线已包含本地原子 $L[i]$，则快进远端指针 $j$ 提交此前缀直至追上 $L[i]$；（6）否则两者处于互不知晓的并发分支，调用两级比较 $\mathrm{cmp}(L[i], R[j])$，将线性序\textbf{靠前（即 $\mathrm{cmp} < 0$）}一侧的整个因果块拷贝到输出序列并步进该指针。
+
+\begin{algorithm}[htbp]
+  \caption{双指针状态合并算法（\texttt{Integrate}）}
+  \label{alg:merge}
+  \KwIn{已对齐站点号的本地副本 $(L, W_L, T_L)$ 与远端副本 $(R, W_R, T_R)$}
+  \KwOut{合并后的规范序列 $\mathcal{A}_{\mathrm{out}}$、更新后织线 $W_L$ 与时钟 $T_L$}
+  执行前置完整性校验 \texttt{Validate}$(L, W_L)$ 与 \texttt{Validate}$(R, W_R)$\nllabel{alg:merge:pre}；\\
+  可选预计算 $L, R$ 的位置映射、块边界 \texttt{blockEnd} 及倍增祖先表 \texttt{up}；\\
+  $i \leftarrow 0,\; j \leftarrow 0,\; \mathcal{A}_{\mathrm{out}} \leftarrow []$；\\
+  \While{$i < |L|$ \textbf{或} $j < |R|$}{
+    \lIf{$i = |L|$}{追加 $R[j..|R|-1]$ 至 $\mathcal{A}_{\mathrm{out}}$；\textbf{break}}
+    \lIf{$j = |R|$}{追加 $L[i..|L|-1]$ 至 $\mathcal{A}_{\mathrm{out}}$；\textbf{break}}
+    $a \leftarrow L[i],\; b \leftarrow R[j]$；\\
+    \uIf{$\mathrm{id}(a) = \mathrm{id}(b)$}{追加 $a$；$i \leftarrow i+1$；$j \leftarrow j+1$ \tcp*{幂等去重}}
+    \uElseIf{$\mathrm{id}(a) = \mathrm{id}(r_0)$}{追加 $a$；$i \leftarrow i+1$}
+    \uElseIf{$\mathrm{id}(b) = \mathrm{id}(r_0)$}{追加 $b$；$j \leftarrow j+1$}
+    \uElseIf{$b.i \le W_L[b.s]$}{复制 $L[i..\mathrm{pos}_L(b)-1]$ 至 $\mathcal{A}_{\mathrm{out}}$；$i \leftarrow \mathrm{pos}_L(b)$ \tcp*{本地已含 $b$，快进 $L$}}
+    \uElseIf{$a.i \le W_R[a.s]$}{复制 $R[j..\mathrm{pos}_R(a)-1]$ 至 $\mathcal{A}_{\mathrm{out}}$；$j \leftarrow \mathrm{pos}_R(a)$ \tcp*{远端已含 $a$，快进 $R$}}
+    \Else{
+      $r \leftarrow \mathrm{cmp}(L, i, R, j)$\nllabel{alg:merge:cmp} \tcp*{基于 LCA 与 $\prec_{\mathrm{sib}}$ 比较}
+      \uIf{$r < 0$}{$e \leftarrow \mathrm{BlockEnd}_L(i)$；复制 $L[i..e-1]$；$i \leftarrow e$}
+      \uElseIf{$r > 0$}{$e \leftarrow \mathrm{BlockEnd}_R(j)$；复制 $R[j..e-1]$；$j \leftarrow e$}
+      \Else{断言失败：不可比非同原子判定相等}
+    }
+  }
+  合并双方织线 $W_L[s] \leftarrow \max(W_L[s], W_R[s])$ 并取时钟 $T_L \leftarrow \max(T_L, T_R)$；\\
+  执行后置校验 \texttt{Validate}$(\mathcal{A}_{\mathrm{out}}, W_L)$\nllabel{alg:merge:post}；\quad \KwRet $\mathcal{A}_{\mathrm{out}}$；
+\end{algorithm}
+
+\textbf{缺前驱与非法状态的分层处理契约}：针对传输可能带来的残缺数据，系统采用“外层显式拒止、内核良构闭环”的双层策略。在算法~\ref{alg:merge} 第~\ref{alg:merge:pre}~行与第~\ref{alg:merge:post}~行，校验函数 \texttt{Validate} 单遍检查 6 项不变量：（1）首元素为 $r_0$；（2）原子标识无重复；（3）非根原子的父原子已在其前出现（无缺失或倒置前驱）；（4）父原子非无子且 $t > t_{\mathrm{cause}}$；（5）利用栈结构核对同父兄弟严格符合式~\eqref{eq:sibling-order} 且因果块嵌套正确；（6）织线与各站点从 $0$ 起的连续序号完全自洽。一旦发现缺失前驱或结构破坏，系统立即抛出校验异常 \texttt{ValidationError} 并拒绝修改本地副本（本文不引入前驱暂存缓冲队列，状态包须保证因果闭合）。在通过入口校验的良构前提下，核心双指针归并本身永不产生非法操作；若归并中出现“两不同并发原子 $\mathrm{cmp}=0$”等内部矛盾，则以断言触发崩溃以便定位算法缺陷。
+
+\textbf{复杂度推导与预计算索引维护}：令合并输入总原子数为 $W = |L| + |R|$。在\textbf{未建索引基线}下，每当进入第~\ref{alg:merge:cmp}~行的并发比较分支时，须通过线性查找构造两条祖先路径以寻得 LCA，并扫描因果块边界以确定拷贝范围 $e$。设平均步长为 $c$（$c \le W$），总合并时间为 $O(W\cdot c)$；当大量短并发分支交替出现导致分支数与扫描深度同时达到 $\Theta(W)$ 时，退化为平方级 $O(W^2)$（若祖先查找自身亦未建位置哈希表而在深链上重复线性扫描，最坏甚至呈更高次幂增长）。为此，算法在合并入口引入\textbf{瞬态预计算索引}：首先单遍 $O(W)$ 扫描 $L$ 与 $R$，分别构建 $\mathrm{atom\_id}\to\text{数组下标}$ 映射 $\mathrm{pos}$、深度数组 $\mathrm{depth}$ 与单调栈计算的因果块右边界 $\mathrm{blockEnd}$；随后在 $O(W\log W)$ 时间与空间内构造二进制倍增（binary lifting）祖先跳转表 $\mathrm{up}[k][v]$。归并主循环中，快进定位降至 $O(1)$，因果块跳过降至 $O(1)$，任意并发比较借助深度对齐与倍增上跳可在 $O(\log W)$ 内求得 LCA 下分叉兄弟并裁决，总合并时间由此严格降至 $O(W\log W)$。需强调的是，该下标与倍增表仅在 \texttt{Integrate} 执行期间作为临时只读辅助结构存在，合并完成后即随旧序列释放，因此\textbf{完全无需在单次 \texttt{InsertLocal} 中付出维护全局下标的代价}。
+
+\subsection{站点重映射与完整化织线}
+
+当两个此前互不知晓对方全部成员的副本首次通信时，同一设备 UUID 在各自 \texttt{SiteIndex} 中可能对应不同的局部整数站点号。站点合并因此分三步执行：（1）将本地与远端 \texttt{SiteIndex} 副本按 $(\mathrm{clock}, \mathrm{UUID})$ 归并，定位首个发生插入差异的下标 $\mathrm{firstDiff}$；（2）对于下标 $\ge \mathrm{firstDiff}$ 的原有站点，通过其 UUID 查得归并后的新下标，生成双向映射表 $\mathrm{remap}_L$ 与 $\mathrm{remap}_R$；（3）分别改写本地与远端原子数组中的 $s, s_c$ 及局部织线键，再整合两份 \texttt{SiteIndex} 并进入算法~\ref{alg:merge}。
+
+由于同一站点在不同副本修订中的局部整数编号不同，跨修订比较不能直接使用局部下标。系统为此提供\textbf{绝对化（完整化）织线}操作：枚举站点表中全部已知站点（未产生过原子的站点填 $\mathrm{NullIndex}=-1$），按 UUID 映射为字典 $W_{\mathrm{abs}} : \mathrm{UUID} \to \mathbb{Z}_{\ge -1}$。由此，判断本地是否已包含远端全部更新（超集判定）只需校验 $\forall u \in \mathrm{dom}(W_{\mathrm{abs}}^R),\; W_{\mathrm{abs}}^R[u] \le W_{\mathrm{abs}}^L[u]$（若本地缺失远端中已知的 UUID 且其序号 $\ge 0$，或序号更小，均判为非超集），从而在传输前精确消除冗余发送。
+
+\subsection{收敛性论证}\label{subsec:convergence}
+
+为严谨限定“保证收敛”的成立范围，明确系统满足以下四项前置条件：
+\begin{enumerate}
+  \item[\textbf{(P1)}] \textbf{站点全序不变性}：所有站点的 $(\mathrm{clock}, \mathrm{UUID})$ 二元组全网唯一，控制站点 $(0, \text{""})$ 恒占 $0$ 号位；
+  \item[\textbf{(P2)}] \textbf{副本良构与前驱完整}：参与合并的各副本均通过 \texttt{Validate} 检验，原子标识 $(s,i)$（等价于全局 $(\mathrm{UUID}(s), i)$）全局唯一，因果图无环且每个原子均携带全部祖先；
+  \item[\textbf{(P3)}] \textbf{兄弟比较全序性}：兄弟比较算子 $\prec_{\mathrm{sib}}$ 满足反自反性、非对称性与传递性；
+  \item[\textbf{(P4)}] \textbf{跨副本重映射对齐}：合并双方在进入 \texttt{Integrate} 前已依据合并后的 \texttt{SiteIndex} 完成站点号重映射。
+\end{enumerate}
+
+\begin{lemma}[站点重映射保序性]
+在条件 (P1) 与 (P4) 下，若两副本最终合并了相同的站点集合 $\mathcal{U}$，则二者生成的全局站点表及任意两原子对应的绝对站点号大小关系完全相同，与站点注册或合并的先后顺序无关。
+\end{lemma}
+\begin{proof}
+由 \texttt{SiteIndex} 定义，表的排序键为 $(\mathrm{clock}, \mathrm{UUID})$。因为全网设备 UUID 互异（P1），字典序 $<$ 在 $\mathcal{U}\cup\{(0,\text{""})\}$ 上构成严格全序，其升序排列唯一。重映射过程（P4）仅依据归并后的唯一序把每条原子记录的局部整数下标 $s, s_c$ 替换为新下标 $\pi(s), \pi(s_c)$，故对任意 $\mathrm{UUID}_1 \neq \mathrm{UUID}_2$，重映射后恒保持 $\pi(s_1) < \pi(s_2) \iff (\mathrm{clk}_1, u_1) < (\mathrm{clk}_2, u_2)$。
+\end{proof}
+
+\begin{lemma}[规范线性序唯一性]
+在条件 (P1)--(P3) 下，对任意有限良构原子集合 $\mathcal{S}$，存在唯一的线性序列 $\mathcal{L}(\mathcal{S})$ 满足祖先先序不变式与同父兄弟降序规则~\eqref{eq:sibling-order}，且该序列仅取决于 $\mathcal{S}$ 的因果拓扑与原子属性，与操作创建或网络到达顺序无关。
+\end{lemma}
+\begin{proof}
+取集合 $\mathcal{S}$ 中任意两不同原子 $a \neq b$。因所有非根原子的因果链有限且无环（P2），沿 $\mathrm{cause}$ 链上溯必终止于虚拟根 $r_0$，故必属于以下互斥情形之一：（1）一者为另一者的真祖先，此时由祖先先序不变式唯一决定祖先排前；（2）互不为祖先，则两条自 $r_0$ 出发的因果路径必存在唯一的最近公共祖先 $p = \mathrm{LCA}(a, b)$，且 $a, b$ 各自位于 $p$ 下两个不同的直接子原子 $u_a \neq u_b$ 的因果子树内。对 $u_a, u_b$ 比较三元组 $(\mathrm{priority}, t, s)$：由引理 1 知同一设备编号 $s$ 具有唯一全序；而同站点不同原子的时间戳 $t$ 严格递增，不同站点则由 $s$ 最终决胜，故 $\prec_{\mathrm{sib}}$ 满足严格全序（P3）。又因规范序要求子树因果块连续排列，$u_a$ 与 $u_b$ 的前后唯一决定了整个 $\mathrm{block}(u_a)$ 与 $\mathrm{block}(u_b)$ 的前后，从而唯一确定 $a$ 与 $b$ 的先后。该比较结果只取决于绝对站点序与原子自身字段，与到达顺序无关。
+\end{proof}
+
+\begin{theorem}[强最终一致性与视图收敛]
+在条件 (P1)--(P4) 下，算法~\ref{alg:merge} 与集合求并同构（即输出序列的原子集合为 $\mathcal{S}_L \cup \mathcal{S}_R$ 且严格按 $\mathcal{L}(\mathcal{S}_L \cup \mathcal{S}_R)$ 排列），满足幂等律、交换律与结合律；因此任意多端只要最终获得相同原子集合，其原子序列及确定性可见文档视图必完全收敛。
+\end{theorem}
+\begin{proof}
+采用数学归纳法追踪双指针 $(i, j)$，维持如下循环不变式：在每轮迭代开始时，已输出前缀 $\mathcal{A}_{\mathrm{out}}$ 的原子集合恰为 $L[0..i-1] \cup R[0..j-1]$，其顺序与 $\mathcal{L}(\mathcal{A}_{\mathrm{out}})$ 一致；已输出集合与未处理后缀 $L[i..] \cup R[j..]$ 互不相交；且已输出集合中的每个原子在全局规范序 $\mathcal{L}(\mathcal{S}_L \cup \mathcal{S}_R)$ 下均严格先于所有未处理原子。分情况考察分派：（1）若 $\mathrm{id}(a)=\mathrm{id}(b)$，则原子同时在双侧未处理队首且按不变式为剩余集合最小元，仅输出一次并推进双指针；（2）若 $b \in W_L$（对称于 $a \in W_R$），因 $b$ 尚未被输出且位于 $R[j]$，由不变式与引理 2 保序性必有 $\mathrm{pos}_L(b) > i$（否则将与 $a \prec_{\mathcal{L}} b$ 在 $R$ 中矛盾），且区间 $L[i..\mathrm{pos}_L(b)-1]$ 中所有原子既严格先于 $b$ 又不可能属于 $\mathcal{S}_R$，故快进拷贝该区间不重不漏且保持前缀极小性；（3）若双侧并发不可比（$a \notin \mathcal{S}_R$ 且 $b \notin \mathcal{S}_L$），由因果闭合性 $a, b$ 必分叉于某个共享最近公共祖先 $p \in \mathcal{S}_L \cap \mathcal{S}_R$ 下的不同直接子原子 $u_a, u_b$；因任何先于 $a$ 的未输出祖先若早被输出必连同整个因果块一并跳过，故必有 $u_a = a$ 与 $u_b = b$，比较器按引理 2 选出靠前一侧并整块提交其因果子树 $\mathrm{block}(u)$，该子块与对侧分支互不交错。由归纳法，归并终止时输出集合恰为 $\mathcal{S}_L \cup \mathcal{S}_R$ 且排列严格等于 $\mathcal{L}(\mathcal{S}_L \cup \mathcal{S}_R)$。由集合并的代数性质立得幂等律（$A \sqcup A = A$）、交换律（$A \sqcup B = B \sqcup A$）与结合律（$(A \sqcup B) \sqcup C = A \sqcup (B \sqcup C)$）。对于文本及图形等上层视图，由于第~\ref{subsec:text}--\ref{subsec:util} 节定义的视图重建函数均为 $\mathcal{L}(\mathcal{S})$ 上的纯确定性扫描，序列相等直接蕴含上层用户可见视图完全一致。
+\end{proof}
+
+\subsection{复杂度统一汇总}
+
+为消除符号混用，下文统一采用如下定义：$N$ 为单个副本的历史原子总数（含 $r_0$ 与墓碑）；$V$ 为当前可见字符数（$V \le N$）；$S$ 为站点索引表中的站点总数；$W = N_L + N_R$ 为状态合并双方的原子数之和；$c$ 为未建索引合并时单次不可比判定回溯与因果块扫描的步长（$c \le W$）；$k$ 为单次批量粘贴或区间替换涉及的字符数。表~\ref{tab:complexity} 汇总了全部核心操作的时间与辅助空间代价。
+
+\begin{table}[htbp]
+  \caption{核心操作的时间与空间复杂度汇总}
+  \label{tab:complexity}
+  \begin{yptablebody}
+    \begin{tabularx}{\linewidth}{lcc>{\raggedright\arraybackslash}X}
+      \toprule
+      \multicolumn{1}{c}{\textbf{操作}} & \textbf{时间复杂度} & \textbf{额外空间} & \multicolumn{1}{c}{\textbf{推导依据与适用说明}} \\
+      \midrule
+      本地原子插入 & $O(N)$ & $O(1)$ & 定位父原子、跳过高优先兄弟并搬移连续数组 \\
+      状态合并（未建索引） & $O(W\cdot c)$ & $O(W)$ & 无索引时每次不可比判定需扫描祖先链与块边界；最坏 $O(W^2)$ \\
+      状态合并（倍增索引） & $O(W\log W)$ & $O(W\log W)$ & 合并入口一次建表后 LCA 查询 $O(\log W)$、跳块 $O(1)$；合并后释放 \\
+      站点索引插入/合并 & $O(S)$ & $O(S)$ & 有序数组归并与二分/线性定位 \\
+      文本可见性缓存重建 & $O(N)$ & $O(V)$ & 单遍扫描全序列并统计插入原子后的删除计数 \\
+      字符下标$\to$原子标识 & $O(1)$ & $O(1)$ & 命中可见字符下标缓存后直接索引（失效后需 $O(N)$ 重建） \\
+      原子标识$\to$字符下标 & $O(V)\le O(N)$ & $O(1)$ & 线性扫描可见缓存表；若无缓存而跨 $S$ 站点扫描最坏 $O(S\cdot N)$ \\
+      批量替换/粘贴 $k$ 字符 & $O(k\cdot(N+k))$ & $O(k)$ & 逐码元调用 $k$ 次本地插入；当 $k=\Theta(N)$ 时呈二次方 $O(N^2)$ \\
+      \bottomrule
+    \end{tabularx}
+    \tablesource{据本文第 4--5 节算法分析整理。}
+  \end{yptablebody}
+\end{table}
+
+\section{面向应用的数据类型}
+
+\subsection{协同文本}\label{subsec:text}
+
+协同文本层在经典“可变字符串”抽象下封装核心树，使既有编辑器接口无需感知 CRDT 语义。实现中为文本包装器维护一份“当前可见字符下标”缓存切片 $\mathcal{V}$（存储各可见字符在 $\mathcal{A}$ 中的下标，长度 $V \le N$）：任意插入、删除或合并操作使缓存失效，下次访问时按第 3.5 节规则单遍扫描 $\mathcal{A}$ 重建，代价 $O(N)$。基于该缓存，正向定位 \texttt{atomForCharIndex}$(p)$（由字符偏移 $p$ 查原子标识）在命中缓存时仅为 $O(1)$；而由原子标识反查文档可见偏移 \texttt{charIndexForAtom}$(\mathrm{id})$ 需顺序检索缓存表，代价为 $O(V) \le O(N)$（若无可见表缓存而跨 $S$ 条站点纬线联合扫描匹配，最坏代价可扩至 $O(S\cdot N)$）。在补齐区间树或跳表动态位置索引前，文本层在历史原子较大时易出现明显的定位与插删延迟。
+
+字符串区间替换 \texttt{replaceRange}$(p, l_{\mathrm{del}}, \text{str})$ 是核心编辑原语：首先确定锚点原子（起点 $p=0$ 取 $r_0$，否则取 $\mathcal{V}[p-1]$ 对应的插入原子），收集区间 $[p, p+l_{\mathrm{del}})$ 内的全部目标原子标识；随后对插入串 $\text{str}$ 的 $k$ 个 UTF-16 码元依次以上一新增原子为父链式调用 \texttt{InsertLocal}，并对各被删目标原子分别生成一个以其自身为父的 \texttt{DELETE} 原子。这一“锚点＋链式插入＋墓碑删除”策略保证了任意局部中断不破坏树结构，但代价是执行 $k+l_{\mathrm{del}}$ 次数组插入，总时间复杂度为 $O((k+l_{\mathrm{del}})\cdot(N+k+l_{\mathrm{del}}))$——当单次粘贴规模 $k$ 与文档规模 $N$ 同阶时呈二次方开销。
 
 \subsection{矢量图形}
 
-图形层复用同一套原子机制，只是把原子划分为形状、控制点、操作与属性四类。形状原子只能由形状原子或虚拟根引起，其序列次序即绘制次序（$z$ 序）。为使“整体位移一个多边形”这类区间操作成为可能，形状创建时会在首尾各插入一个哨兵控制点，区间操作只需以两个哨兵为父生成优先级原子，合并时其内部所有点自然随之移动。
+图形层复用同一核心因果树，将原子值划分为四类：形状（\texttt{shape}）、控制点（\texttt{point}）、操作（\texttt{op}）与属性（\texttt{attr}）。形状原子只能以其他形状原子或虚拟根为父，其在规范线性序中的前后排列直接决定图形的绘制图层顺序（$z$ 序）。为支持“整体移动一组控制点”或“缩放部分路径”等区间操作而不引入显式区间锁，图形创建时会在起止位置各插入一个空值哨兵控制点，区间操作仅需分别以首尾哨兵或目标点为父生成高优先级原子（$\mathrm{priority}=1$），合并后由前序不变式与优先紧邻规则保证区间内控制点自动遵循该变换语义。
 
-属性（如填充色）被建模为寄存器：读取时取该属性链的末值，即“最后写入者获胜”。实现中还引入分节定界符，使遍历在遇到下一个形状时提前终止。
+填充色、线宽等单值属性则建模为附着于形状节点下的因果链寄存器：读取属性时提取同属性键链条在规范线性序中的最末值（或在子键上依时钟决胜），实现“最后写入者获胜（LWW）”。同时，在形状边界处引入分节定界原子，使图形渲染器在遇到下一形状头节点时可提前截断局部扫描，避免无谓遍历无关图层。
 
-\subsection{通用构件}
+\subsection{通用构件}\label{subsec:util}
 
-寄存器映射以“键—（时钟, 站点号）—值”三元组建模：写入时自增 Lamport 计数器，合并时逐键取标识较大者，即最后写入者获胜；计数器则以取最大值为合并规则，其“自增并返回旧值”的接口正好充当 Lamport 时钟。
+在基础数据类型之外，系统提供两类独立 CvRDT 通用构件用于维护光标映射或全局逻辑时钟：寄存器映射（\texttt{CRDTMap}）以“键—（时钟，站点号）—值”三元组建模，本地写入时自增时钟并覆写，远程合并时逐键比较二元组 $(\mathrm{clock}, \mathrm{site})$ 取较大者实现 LWW 语义（当键值退化为站点本身时即充当多端协同光标寄存器）；分布式计数器（\texttt{CRDTCounter}）以本地单调递增与合并取极大值（$\max$）构成半格，其“自增并返回新值”的语义直接充当全系统的 Lamport 计数器。
 
-\section{系统实现与验证}
+\section{系统实现与定量验证}\label{sec:eval}
 
-\subsection{工程组织与编码}
+\subsection{模块组织、紧凑编码与原型界面}
 
-系统以 Swift 实现，分为核心框架、macOS 协同模拟器、iOS 编辑器与测试辅助代码四个目标。核心框架只依赖标准库，数据类型以值语义结构体与泛型协议表达，使状态复制可直接借助语言编码设施序列化。为压缩体积，原子值实现了自定义编码：文本原子的三态枚举只占一个字节，原子元数据按定长写为变长整数序列；编码后的单次同步数据量显著下降，这对无中心服务器、每次同步都可能走移动网络的场景尤为重要。图~\ref{fig:sync-weave} 是同步逻辑展示和最终保证一致性合并 [CRDTCausalTreesWeave] 必须始终成功判断和展示。
+本系统的工程原型在 Apple 平台使用 Swift 语言构建，划分为 CRDT 核心引擎、协同应用包装层（文本与矢量图形）、多端协作模拟器与二进制编解码四个模块。核心模块仅依赖语言标准库，原子与站点结构以值语义实现并通过标准协议支持编解码。为控制同步载荷体积，本文实现并对比了三种序列化编码格式：
+\begin{enumerate}
+  \item \textbf{未映射 UUID 基线（Unmapped UUID）}：不建立站点索引映射，每条原子直接携带两个 16 字节站点 UUID（自身与前驱）、两个 4 字节整型序号、4 字节时间戳与 1 字节值类型标识（共 45 字节固定元数据外加字符载荷）；
+  \item \textbf{定长站点映射编码（Mapped Fixed-Width）}：头部写入一次 \texttt{SiteIndex} 表，每条原子元数据压缩为 $2\text{B}+2\text{B}+4\text{B}+4\text{B}+4\text{B}+1\text{B} = 17\text{ B}$ 定长整数加插入字符载荷；
+  \item \textbf{紧凑变长编码（Compact Varint）}：保留头部 \texttt{SiteIndex} 表（采用 ZigZag + 无符号 LEB128 变长整数压缩时钟与串长），每条原子将五项非负整数字段（$s, s_c, i, i_c, t$）全部编码为无符号 LEB128 变长整数，文本原子类型枚举仅占 1 字节。
+\end{enumerate}
+
+图~\ref{fig:sync-weave} 展示了 macOS 双端协同原型模拟器的实时界面与底层织线树（Weave）可视化效果：左右两个模拟站点分别维护独立副本，在顶部控制区可切换在线/离线状态以制造网络分区与重连，下方同步绘制各自的因果树原子链与删除墓碑（图中已收敛至一致可见文本 \texttt{"Birdliness"}）。需要客观说明的是，Swift 原型中的 iOS 编辑器与云中继端在本文中仅作为界面与分层设计示例呈现，尚未在其上开展长时间联调压测；为提供完全透明、可重复运行的定量证据，第~\ref{subsec:fuzz}--\ref{subsec:bench} 节的收敛验证、性能缩放与序列化实验均基于本文在 Python 3.13 环境下独立实现的同构算法引擎与测试台（源码与数据保存于 \texttt{experiments/causal\_tree.py} 与 \texttt{experiments/run\_experiments.py}）实测得到。
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=0.56\linewidth]{figures/fig4.png}
-  \caption{同步逻辑展示和最终保证一致性合并}
+  \caption{双端协同文本模拟器的在线状态控制与底层织线树可视化界面}
   \label{fig:sync-weave}
 \end{figure}
 
-\subsection{多端网络测试台与一致性检查}
+\subsection{可复现测试台、异常校验与多拓扑收敛验证}\label{subsec:fuzz}
 
-验证离线协作的关键是可控地制造“分区、乱序、重复投递”。系统实现了一个进程内的多设备模拟器：设备间以“连接”抽象拓扑，可由测试代码在运行时增删，以模拟链路断开与恢复；同步驱动每次轮询对每条连接做一次超集判断，只在确有差异时编码并投递。测试代码还提供强并发与随机压力构造器，用于回归与性能采样。系统同时把“可复现”作为一等需求：对等端每次收到数据都会记录前后状态与织线，任一时刻可把设备回退到历史修订并重新合并，以复现发散；校验函数在每次集成前后运行，一旦发现因果前驱缺失或织线与序列不一致即抛出异常并附带原子标识。
+Python 验证实验台精确复现了第 3--4 节定义的 \texttt{SiteIndex}、\texttt{Weave}（同时包含未建索引基线与倍增 LCA 优化版本）、\texttt{CausalTree}、\texttt{CausalTreeString} 及上述三种二进制编解码器。实验首先对核心规则进行了确定性与边界测试：（1）重放第~\ref{subsec:counterexample} 节构造的并发删插反例，实测输出与理论推导完全一致（反例 A 收敛于 \texttt{"aYXd"}，纯删除并发插归并得 \texttt{"aXd"}，反例 B 时钟偏差归并得 \texttt{"acXd"}）；（2）构造缺失因果前驱 $(1,1)$ 的残缺副本并尝试集成，\texttt{Validate} 校验准确将其拦截并抛出 \texttt{ValidationError}，证实系统绝不会静默接受破坏因果完整性的状态；（3）对 \texttt{Compact Varint} 编码器执行全量往返编解码测试，所有测试规模下的解码结果在可见文本、完整化织线与原子总数上均与原对象 $100\%$ 相等。
+
+随后，测试台在四类典型去中心化网络拓扑——线形（line，4 节点）、环形（ring，5 节点）、星形（star，6 节点）与随机稀疏图（random\_sparse，8 节点，保证连通生成树前提下按 $0.3$ 概率增边）——上开展随机压力测试。每类拓扑取 15 个固定随机种子（种子号 $202600$--$202659$），总计 60 轮完整仿真：各站点独立初始化并发起随机时钟注册（充分触发站点号重映射），在第一阶段交替执行单字符/突发插入（$65\%$）、区间删除（$25\%$）与选区替换（$10\%$），同时对拓扑链路以 $35\%$ 概率制造临时网络分区、对在途消息施加随机乱序投递及 $30\%$ 概率的重复投递；随后于分区恢复阶段沿拓扑边循环同步直至全体达到不动点。在每轮合并中交替使用未建索引与倍增索引版本，并在中途抽检 CvRDT 幂等律、交换律、结合律以及两版本合并结果等价性。
+
+\begin{table}[htbp]
+  \caption{多拓扑随机分区与乱序压测及代数性质检验结果（每拓扑 15 轮，总计 60 轮）}
+  \label{tab:fuzz-results}
+  \begin{yptablebody}
+    \setlength{\tabcolsep}{4pt}
+    \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}Xccccccc}
+      \toprule
+      \multicolumn{1}{c}{\textbf{网络拓扑}} & \textbf{站点数} & \textbf{总操作数} & \textbf{合并次数} & \textbf{重复投递} & \textbf{代数校验} & \textbf{发散次数} & \textbf{收敛率} \\
+      \midrule
+      线形（line） & 4 & 3\,600 & 3\,662 & 784 & 45/45 & 0 & $100\%$ \\
+      环形（ring） & 5 & 4\,500 & 5\,003 & 1\,131 & 45/45 & 0 & $100\%$ \\
+      星形（star） & 6 & 5\,400 & 5\,865 & 1\,330 & 45/45 & 0 & $100\%$ \\
+      随机稀疏（random\_sparse） & 8 & 7\,200 & 8\,516 & 1\,903 & 45/45 & 0 & $100\%$ \\
+      \midrule
+      \textbf{汇总} & 4--8 & 20\,700 & 23\,046 & 5\,148 & 180/180 & 0 & $100\%$ \\
+      \bottomrule
+    \end{tabularx}
+    \tablenote{每轮另以完整化织线核对全部副本的绝对织线、原子数及可见字符串均完全相等；代数律校验涵盖幂等律、交换律（含基线与索引算法对照）及结合律。}
+    \tablesource{Python 3.13 可复现验证实验台（随机种子 \texttt{202600}--\texttt{202659}）实测数据。}
+  \end{yptablebody}
+\end{table}
+
+如表~\ref{tab:fuzz-results} 所示，60 轮测试累计执行 20\,700 次并发编辑与 23\,046 次合并（含 5\,148 次重复状态包与数千次乱序交付），全部 180 项代数性质检验无一失败，最终全体节点发散次数为 $0$，在所测四类拓扑及预设并发扰动下达到了 $100\%$ 状态与视图收敛。
+
+\subsection{性能缩放、序列化开销与墓碑膨胀实测}\label{subsec:bench}
+
+本节在同实验台（Python 3.13.5，WSL2 Linux 环境，单线程 CPU 执行）上定量测量了状态合并优化、单步操作复杂度、二进制编码体积及长周期墓碑累积四组核心指标。需要说明，绝对毫秒数受解释器执行开销影响，显著高于 Swift 编译型原生实现，但时间随规模变化的渐近阶与各类编码字节数对比具有直接参考价值。
+
+\textbf{（1）状态合并优化与单步操作复杂度缩放}：构造双副本在共享 $10\%$ 前缀后各自进行大规模并发增删的分歧场景，令合并总原子数 $W = |L|+|R|$ 从 $442$ 增至 $4\,402$（每点重复 3 次取均值）。如图~\ref{fig:perf-scaling}(a) 所示，未建索引基线耗时随 $W$ 呈现典型的超平方级急剧恶化，从 $W=442$ 的 $16.093 \pm 3.395\text{ ms}$ 攀升至 $W=4\,402$ 时的 $20\,690.645 \pm 522.522\text{ ms}$（规模放大 10 倍，耗时放大约 $1\,285.7$ 倍，直接暴露了无位置索引下逐级回溯与扫描的瓶颈）；相比之下，采用预计算位置与二进制倍增 LCA 的 $O(W\log W)$ 算法耗时仅从 $0.650 \pm 0.208\text{ ms}$ 温和增长至 $7.207 \pm 0.143\text{ ms}$，在 $W=4\,402$ 时获得 \textbf{$2\,870.8\times$ 加速比}。进一步将倍增算法扩展至 $W=8\,802, 13\,202, 17\,602$，实测平均耗时分别为 $18.188\text{ ms}$、$24.273\text{ ms}$ 与 $43.558\text{ ms}$，验证了准线性缩放特性。
+
+图~\ref{fig:perf-scaling}(b) 刻画了单副本规模 $N$ 从 $500$ 增至 $8\,000$ 时的单步操作延迟：本地插入 \texttt{InsertLocal} 由 $0.0749\text{ ms}$ 线性增至 $1.1043\text{ ms}$（$14.7\times$）；可见性缓存重建由 $0.0576\text{ ms}$ 线性增至 $0.8135\text{ ms}$（$14.1\times$）；无索引逆向字符定位 \texttt{charIndexForAtom} 由 $0.0138\text{ ms}$ 线性增至 $0.1838\text{ ms}$（$13.3\times$），精确印证了表~\ref{tab:complexity} 中的 $O(N)$ 与 $O(V)\le O(N)$ 线性边界。此外，对固定长度为 $2\,000$ 的文档执行 $k=50, 100, 200, 400, 800, 1\,600$ 个字符的批量粘贴替换，耗时依次为 $3.34, 5.49, 12.18, 19.50, 37.65, 74.35\text{ ms}$；而固定 $k=200$ 并将 $N$ 由 $500$ 增至 $8\,000$ 时，耗时由 $4.39\text{ ms}$ 增至 $37.97\text{ ms}$，共同印证了 $O(k\cdot(N+k))$ 复杂度推导。
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+    \begin{groupplot}[
+      group style={
+        group size=2 by 1,
+        horizontal sep=1.45cm,
+      },
+      width=0.45\linewidth,
+      height=5.2cm,
+      grid=major,
+      grid style={dvGrid, line width=0.4pt, solid},
+      axis line style={dvAxis, line width=0.6pt},
+      tick label style={font=\zihao{6}, text=dvMuted},
+      label style={font=\zihao{6}, text=dvInk},
+      title style={font=\zihao{6}\bfseries\heiti, text=dvInk, yshift=-2pt},
+      legend style={
+        font=\zihao{6},
+        draw=none,
+        fill=white,
+        fill opacity=0.9,
+        text=dvInk,
+        cells={anchor=west},
+        inner sep=2pt,
+      },
+    ]
+    % 左图：状态合并耗时双对数曲线
+    \nextgroupplot[
+      title={(a) 状态合并耗时缩放（双对数坐标）},
+      xmode=log,
+      ymode=log,
+      xlabel={合并总原子数 $W$},
+      ylabel={平均合并耗时 / ms},
+      xmin=340, xmax=28000,
+      ymin=0.28, ymax=75000,
+      legend style={at={(0.97,0.04)}, anchor=south east},
+    ]
+      \addplot[color=dvOrange, line width=1.4pt, mark=square*, mark size=1.8pt,
+        mark options={fill=dvOrange, draw=white, line width=0.4pt}] coordinates {
+        (442, 16.093)
+        (882, 166.281)
+        (1322, 495.506)
+        (2202, 2689.820)
+        (3302, 8684.578)
+        (4402, 20690.645)
+      };
+      \addlegendentry{未建索引基线 $O(W\cdot c)$}
+
+      \addplot[color=dvBlue, line width=1.4pt, mark=*, mark size=1.8pt,
+        mark options={fill=dvBlue, draw=white, line width=0.4pt}] coordinates {
+        (442, 0.650)
+        (882, 1.301)
+        (1322, 1.709)
+        (2202, 3.320)
+        (3302, 5.213)
+        (4402, 7.207)
+        (8802, 18.188)
+        (13202, 24.273)
+        (17602, 43.558)
+      };
+      \addlegendentry{倍增索引优化 $O(W\log W)$}
+
+      \node[font=\zihao{6}, text=dvInk, anchor=west, xshift=4pt] at (axis cs:4402, 20690.645) {20\,690.6\,ms};
+      \node[font=\zihao{6}, text=dvInk, anchor=south east, xshift=-2pt, yshift=4pt] at (axis cs:4402, 7.207) {7.2\,ms ($2870.8\times$)};
+      \node[font=\zihao{6}, text=dvInk, anchor=south, yshift=4pt] at (axis cs:17602, 43.558) {43.6\,ms};
+
+    % 右图：单副本核心操作线性缩放
+    \nextgroupplot[
+      title={(b) 单副本操作线性缩放特性},
+      xlabel={文档历史原子总数 $N$},
+      ylabel={单步平均耗时 / ms},
+      xmin=0, xmax=10800,
+      ymin=0, ymax=1.30,
+      xtick={500, 2000, 4000, 6000, 8000},
+      scaled x ticks=false,
+      legend pos=north west,
+    ]
+      \addplot[color=dvBlue, line width=1.4pt, mark=*, mark size=1.8pt,
+        mark options={fill=dvBlue, draw=white, line width=0.4pt}] coordinates {
+        (500, 0.0749)
+        (1000, 0.1393)
+        (2000, 0.3278)
+        (4000, 0.5567)
+        (8000, 1.1043)
+      };
+      \addlegendentry{本地插入 $O(N)$}
+
+      \addplot[color=dvOrange, line width=1.4pt, mark=square*, mark size=1.8pt,
+        mark options={fill=dvOrange, draw=white, line width=0.4pt}] coordinates {
+        (500, 0.0576)
+        (1000, 0.1065)
+        (2000, 0.2081)
+        (4000, 0.4562)
+        (8000, 0.8135)
+      };
+      \addlegendentry{可见性重算 $O(N)$}
+
+      \addplot[color=dvAqua, line width=1.4pt, mark=triangle*, mark size=2.1pt,
+        mark options={fill=dvAqua, draw=white, line width=0.4pt}] coordinates {
+        (500, 0.0138)
+        (1000, 0.0250)
+        (2000, 0.0453)
+        (4000, 0.1135)
+        (8000, 0.1838)
+      };
+      \addlegendentry{逆向字符定位 $O(V)$}
+
+      \node[font=\zihao{6}, text=dvInk, anchor=west, xshift=4pt] at (axis cs:8000, 1.1043) {1.104\,ms};
+      \node[font=\zihao{6}, text=dvInk, anchor=west, xshift=4pt] at (axis cs:8000, 0.8135) {0.814\,ms};
+      \node[font=\zihao{6}, text=dvInk, anchor=west, xshift=4pt] at (axis cs:8000, 0.1838) {0.184\,ms};
+    \end{groupplot}
+  \end{tikzpicture}
+  \caption{Python 验证实验台实测状态合并与单步操作耗时缩放曲线}
+  \label{fig:perf-scaling}
+\end{figure}
+
+\textbf{（2）序列化字节开销对比}：表~\ref{tab:encoding-size} 给出了 5 个活跃站点（$S=5$ 含控制站点 $0$）下不同文档规模（$N=1\,001, 5\,001, 10\,001$）及字符删除率（$20\%$ 与 $50\%$）时的完整状态序列化体积。站点映射结合 Varint 变长编码在所有场景中较未映射 UUID 基线缩减了 \textbf{$76.8\%$--$78.2\%$} 字节量，较定长站点映射编码进一步压缩了 \textbf{$43.1\%$--$46.0\%$}。但必须看到，即便经过紧凑压缩，携带完整因果历史与墓碑的状态体量仍达到纯 UTF-8 文本的 \textbf{$15.53\times$--$30.89\times$}（$N=10\,001$、$50\%$ 删除率时仅 $3\,334\text{ B}$ 可见文本便需 $102\,976\text{ B}$ 完整状态），这是每原子 6 字段结构难以回避的空间代价。
+
+\begin{table}[htbp]
+  \caption{不同历史规模与删除率下的完整状态序列化体积对比}
+  \label{tab:encoding-size}
+  \begin{yptablebody}
+    \setlength{\tabcolsep}{2.5pt}
+    \begin{tabularx}{\linewidth}{>{\centering\arraybackslash}Xcccccccc}
+      \toprule
+      \textbf{总原子 $N$} & \textbf{删除率} & \textbf{可见/B} & \textbf{未映射/B} & \textbf{定长/B} & \textbf{变长/B} & \textbf{较未映射} & \textbf{较定长} & \textbf{纯文本比} \\
+      \midrule
+      1\,001 & $20\%$ & 666 & 45\,878 & 18\,823 & 10\,344 & $-77.5\%$ & $-45.0\%$ & $15.53\times$ \\
+      1\,001 & $50\%$ & 334 & 45\,712 & 18\,491 & 9\,986 & $-78.2\%$ & $-46.0\%$ & $29.90\times$ \\
+      5\,001 & $20\%$ & 3\,334 & 229\,212 & 93\,491 & 53\,015 & $-76.9\%$ & $-43.3\%$ & $15.90\times$ \\
+      5\,001 & $50\%$ & 1\,666 & 228\,378 & 91\,823 & 51\,305 & $-77.5\%$ & $-44.1\%$ & $30.80\times$ \\
+      10\,001 & $20\%$ & 6\,666 & 458\,378 & 186\,823 & 106\,349 & $-76.8\%$ & $-43.1\%$ & $15.95\times$ \\
+      10\,001 & $50\%$ & 3\,334 & 456\,712 & 183\,491 & 102\,976 & $-77.5\%$ & $-43.9\%$ & $30.89\times$ \\
+      \bottomrule
+    \end{tabularx}
+    \tablenote{删除率指删除原子数占已插入字符总数的比例；全部实验均包含 5 个站点表项（含控制站点 $0$），且紧凑变长格式通过无损解码与一致性校验。}
+    \tablesource{Python 3.13 可复现验证实验台实测数据（随机种子 \texttt{9000+N+rate}）。}
+  \end{yptablebody}
+\end{table}
+
+\textbf{（3）长周期编辑—删除循环下的墓碑膨胀}：为量化缺乏垃圾回收对长期协同文档的影响，实验固定初始可见文档长度为 $500$ 字符（$501$ 个原子，$0\%$ 墓碑），持续执行 $5\,000$ 轮“随机删除 1 字符并就地插入 1 字符”的等长替换操作，保持可见内容始终为 $500$ 字节。如图~\ref{fig:tombstone-churn} 所示，尽管可见篇幅毫无变化，历史原子总数却从 $501$ 线性膨胀至 $10\,501$（每轮净增 2 个原子：1 个新字符与 1 个墓碑）：在 $500, 1\,000, 2\,000, 3\,500, 5\,000$ 轮时，非可见历史与墓碑原子占比分别攀升至 $66.7\%, 80.0\%, 88.9\%, 93.3\%$ 与 \textbf{$95.2\%$}；紧凑序列化体积从 $5.04\text{ KB}$ 线性增长 $20.3\times$ 至 \textbf{$102.43\text{ KB}$}；单次可见性扫描耗时亦随历史长度从 $0.074\text{ ms}$ 线性升至 $1.052\text{ ms}$。该组实测清晰揭示了“只增不减”的墓碑模型在长期密集编辑场景下对存储与扫描性能的累积拖累。
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+    \begin{groupplot}[
+      group style={
+        group size=2 by 1,
+        horizontal sep=1.45cm,
+      },
+      width=0.45\linewidth,
+      height=4.8cm,
+      grid=major,
+      grid style={dvGrid, line width=0.4pt, solid},
+      axis line style={dvAxis, line width=0.6pt},
+      tick label style={font=\zihao{6}, text=dvMuted},
+      label style={font=\zihao{6}, text=dvInk},
+      title style={font=\zihao{6}\bfseries\heiti, text=dvInk, yshift=-2pt},
+    ]
+    % 左图：紧凑序列化体积膨胀（仅单一 Y 轴）
+    \nextgroupplot[
+      title={(a) 500 字符文档在替换循环下的体积膨胀},
+      xlabel={原地删除—插入循环次数},
+      ylabel={紧凑序列化状态体积 / KB},
+      xmin=-300, xmax=5500,
+      ymin=0, ymax=130,
+      xtick={0, 1000, 2000, 3500, 5000},
+      scaled x ticks=false,
+    ]
+      \addplot[color=dvBlue, line width=1.4pt, mark=*, mark size=1.8pt,
+        mark options={fill=dvBlue, draw=white, line width=0.4pt}] coordinates {
+        (0, 5.04)
+        (500, 14.65)
+        (1000, 24.35)
+        (2000, 43.84)
+        (3500, 73.13)
+        (5000, 102.43)
+      };
+      \node[font=\zihao{6}, text=dvInk, anchor=west, xshift=4pt, yshift=-1pt] at (axis cs:0, 5.04) {5.04\,KB};
+      \node[font=\zihao{6}, text=dvInk, anchor=south east, yshift=3pt] at (axis cs:5000, 102.43) {102.43\,KB ($20.3\times$)};
+
+    % 右图：非可见原子与墓碑占比（仅单一 Y 轴）
+    \nextgroupplot[
+      title={(b) 历史序列中非可见原子占比变化},
+      xlabel={原地删除—插入循环次数},
+      ylabel={非可见历史/墓碑占比 / \%},
+      xmin=-300, xmax=5500,
+      ymin=0, ymax=115,
+      xtick={0, 1000, 2000, 3500, 5000},
+      scaled x ticks=false,
+    ]
+      \addplot[color=dvOrange, line width=1.4pt, mark=square*, mark size=1.8pt,
+        mark options={fill=dvOrange, draw=white, line width=0.4pt}] coordinates {
+        (0, 0.0)
+        (500, 66.7)
+        (1000, 80.0)
+        (2000, 88.9)
+        (3500, 93.3)
+        (5000, 95.2)
+      };
+      \node[font=\zihao{6}, text=dvInk, anchor=north west, xshift=4pt, yshift=-2pt] at (axis cs:500, 66.7) {66.7\%};
+      \node[font=\zihao{6}, text=dvInk, anchor=south east, yshift=3pt] at (axis cs:5000, 95.2) {95.2\%};
+    \end{groupplot}
+  \end{tikzpicture}
+  \caption{固定 500 可见字符在 5\,000 轮随机替换循环下的墓碑膨胀实测（随机种子 \texttt{7777}）}
+  \label{fig:tombstone-churn}
+\end{figure}
 
 \section{局限与展望}\label{sec:limitations}
 
-该实现距离生产可用仍有明显距离，其主要局限可归纳为四类。其一是开销：每个字符携带六个字段，文档体积随编辑历史线性增长；删除以墓碑保留、缺乏垃圾回收，长期协作的文档会持续膨胀。其二是语义精度：以时间戳替代知晓向量的定序在并发插入与删除交错时，可能产生“插入落在被删区间之外”的偏差。其三是性能：文本层字符定位为 $O(S\times N)$，粘贴为二次复杂度，合并最坏为平方级且发生在主线程。其四是工程完备性：核心层以断言而非异常报告错误，站点数很大时校验开销缺乏“软校验”手段，序列化格式缺少版本迁移，尚未打包为可复用框架。
+综合理论推导与第~\ref{sec:eval} 节实验数据，当前系统距离生产级工业应用仍有四方面显著局限：
+\begin{enumerate}
+  \item \textbf{元数据与墓碑膨胀}：每原子携带 6 项字段（即便使用紧凑变长编码仍达纯文本体积的 $15.53\times$--$30.89\times$），且删除仅以墓碑保留；在 $5\,000$ 轮高频替换后非可见原子占比高达 $95.2\%$、体积膨胀 $20.3\times$。
+  \item \textbf{操作意图一致性缺失}：以固定优先级和 Lamport 时间戳取代知晓向量后，并发删插交错会导致插入字符脱逸至被替换字符或未删字符之后（见第~\ref{subsec:counterexample} 节 \texttt{"aYXd"}、\texttt{"aXd"} 与 \texttt{"acXd"} 反例）。
+  \item \textbf{大文档编辑与并发合并性能瓶颈}：虽然通过合并入口预计算倍增 LCA 索引已将双端合并降至 $O(W\log W)$，但本地单步插入与可见性缓存重建仍为 $O(N)$、逆向字符定位为 $O(V)\le O(N)$、批量 $k$ 字符粘贴在 $k=\Theta(N)$ 时呈二次方 $O(N^2)$，且合并在主线程同步阻塞执行。
+  \item \textbf{工程完备性与端到端联调边界}：当前核对缺失前驱采取严格拒绝策略（无暂存乱序缓冲队列），大型多站点网络中完整 $O(N)$ 校验开销较大且缺乏轻量“软校验”；编码格式尚缺少版本演化字段；此外，Swift/iOS 客户端的云中继长周期实网压测与矢量图形交互基准仍有待开展。
+\end{enumerate}
 
-后续工作可从四个方向推进：为原子预计算序列下标，把合并复杂度降至 $O(W\cdot\log W)$；引入区间树或跳表支撑文本层的位置换算；设计墓碑的安全回收条件（例如以全部站点确认的稳定织线为界）；把“软校验”与“异常化”结合，使核心层在遇到非法状态时可以降级而非崩溃。更长远的看，把因果树与基于标识符的序列 CRDT 结合——用前者表达结构化层级、用后者承载大文本——可能是兼顾语义与性能的现实路径。
+后续工作可沿四条路径改进：（1）将核心线性数组替换为平衡区间树或阶统计跳表，使本地单步插入与字符双向定位同步降至 $O(\log N)$；（2）基于所有已知站点共同确认的稳定绝对织线（最小安全因果截断水位），设计安全的墓碑与历史前缀裁剪机制；（3）结合轻量化异步“软校验”与乱序增量暂存缓冲区，支持核心层在不崩溃条件下容忍不完整传输片段并后台完成归并；（4）长期演进上，采用混合架构——以因果树承载矢量图形层级与结构化容器，以分段序列 CRDT 承载海量文本块——兼顾嵌套表达能力与大文本性能。
 
 \section{结论}
 
-本文以一个开源因果树实现为样本，剖析了把 CRDT 理论落地为多端协同编辑系统的工程路径。研究表明：以“原子—因果边—规范线性序”为核心的数据模型，配合站点标识映射、织线索引与优先级原子三项改造，可以在无中心服务器、任意拓扑与长期离线的条件下保证副本收敛；状态复制把同步协议压缩为“判差—编码—合并”三步，代价是每个原子必须自带因果元数据；同一核心层可同时支撑协同文本与矢量图形，前提是业务语义下沉到原子生成阶段。元数据膨胀、墓碑回收、位置换算与合并复杂度仍是制约其走向生产的瓶颈。
+本文围绕“无协调中心状态合并的协同编辑系统设计与验证”问题，基于因果树 CRDT 理论完成了一套支持文本、矢量图形与通用构件的系统设计与形式化剖析，并以独立可复现实验台进行了定量验证。在\textbf{理论保证}层面，证明了当系统满足站点全序不变、前驱完整闭合、兄弟降序严格全序与跨修订重映射对齐四项前提时，状态合并严格等价于集合求并的规范线性序排序，在无中心协调者条件下保证副本状态与可见视图的强最终一致性，但设计上显式放弃操作意图一致性（已由最小反例序列证实）。在\textbf{实验观察}层面，Python 验证实验台在 4 类拓扑（线形、环形、星形、随机稀疏图）、60 轮含随机分区与乱序重复投递的测试（20\,700 次操作、23\,046 次合并）中实现 $100\%$ 收敛且 180 项代数校验全通过；引入瞬态位置与二进制倍增 LCA 索引后，合并代价由 $O(W\cdot c)$ 降至 $O(W\log W)$，在 $W=4\,402$ 时取得 $2\,870.8\times$ 实测加速；紧凑变长编码相比未映射基线缩减 $76.8\%$--$78.2\%$ 体积，但 $15.53\times$--$30.89\times$ 的历史冗余与 $5\,000$ 轮替换后 $95.2\%$ 的墓碑占比表明，动态树索引与安全墓碑回收仍是下一步工程化的关键攻关方向。
 
 % 参考文献
 \printbibliography

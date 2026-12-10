@@ -1,0 +1,623 @@
+{
+  "counterexamples": {
+    "example_a": {
+      "site1_view": "aYd",
+      "site2_view": "abXcd",
+      "merged_view": "aYXd",
+      "weave": [
+        [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          1,
+          0,
+          "NULL",
+          ""
+        ],
+        [
+          [
+            1,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          2,
+          0,
+          "INSERT",
+          "a"
+        ],
+        [
+          [
+            1,
+            6
+          ],
+          [
+            1,
+            0
+          ],
+          8,
+          0,
+          "INSERT",
+          "Y"
+        ],
+        [
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            0
+          ],
+          3,
+          0,
+          "INSERT",
+          "b"
+        ],
+        [
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            1
+          ],
+          6,
+          1,
+          "DELETE",
+          ""
+        ],
+        [
+          [
+            2,
+            0
+          ],
+          [
+            1,
+            1
+          ],
+          6,
+          0,
+          "INSERT",
+          "X"
+        ],
+        [
+          [
+            1,
+            2
+          ],
+          [
+            1,
+            1
+          ],
+          4,
+          0,
+          "INSERT",
+          "c"
+        ],
+        [
+          [
+            1,
+            5
+          ],
+          [
+            1,
+            2
+          ],
+          7,
+          1,
+          "DELETE",
+          ""
+        ],
+        [
+          [
+            1,
+            3
+          ],
+          [
+            1,
+            2
+          ],
+          5,
+          0,
+          "INSERT",
+          "d"
+        ]
+      ]
+    },
+    "example_pure_del": {
+      "site1_view": "ad",
+      "site2_view": "abXcd",
+      "merged_view": "aXd"
+    },
+    "example_b": {
+      "site1_after_bc": "abcd",
+      "site3_after_del": "acd",
+      "site2_view": "aXd",
+      "merged_view": "acXd",
+      "weave": [
+        [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          1,
+          0,
+          "NULL",
+          ""
+        ],
+        [
+          [
+            1,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          2,
+          0,
+          "INSERT",
+          "a"
+        ],
+        [
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          6,
+          0,
+          "INSERT",
+          "b"
+        ],
+        [
+          [
+            3,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          8,
+          1,
+          "DELETE",
+          ""
+        ],
+        [
+          [
+            1,
+            5
+          ],
+          [
+            1,
+            4
+          ],
+          7,
+          0,
+          "INSERT",
+          "c"
+        ],
+        [
+          [
+            2,
+            0
+          ],
+          [
+            1,
+            0
+          ],
+          4,
+          0,
+          "INSERT",
+          "X"
+        ],
+        [
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            0
+          ],
+          3,
+          0,
+          "INSERT",
+          "d"
+        ],
+        [
+          [
+            1,
+            2
+          ],
+          [
+            1,
+            1
+          ],
+          4,
+          0,
+          "INSERT",
+          "!"
+        ],
+        [
+          [
+            1,
+            3
+          ],
+          [
+            1,
+            2
+          ],
+          5,
+          1,
+          "DELETE",
+          ""
+        ]
+      ]
+    },
+    "missing_precursor_rejected": true,
+    "missing_precursor_error": "missing or non-preceding causal precursor (1, 1) for (1, 4)"
+  },
+  "convergence_fuzz": {
+    "total_trials": 60,
+    "per_topology": [
+      {
+        "topology": "line",
+        "sites": 4,
+        "trials": 15,
+        "ops": 3600,
+        "merges": 3662,
+        "duplicates": 784,
+        "alg_checks_ok": 45,
+        "alg_checks_total": 45,
+        "divergences": 0
+      },
+      {
+        "topology": "ring",
+        "sites": 5,
+        "trials": 15,
+        "ops": 4500,
+        "merges": 5003,
+        "duplicates": 1131,
+        "alg_checks_ok": 45,
+        "alg_checks_total": 45,
+        "divergences": 0
+      },
+      {
+        "topology": "star",
+        "sites": 6,
+        "trials": 15,
+        "ops": 5400,
+        "merges": 5865,
+        "duplicates": 1330,
+        "alg_checks_ok": 45,
+        "alg_checks_total": 45,
+        "divergences": 0
+      },
+      {
+        "topology": "random_sparse",
+        "sites": 8,
+        "trials": 15,
+        "ops": 7200,
+        "merges": 8516,
+        "duplicates": 1903,
+        "alg_checks_ok": 45,
+        "alg_checks_total": 45,
+        "divergences": 0
+      }
+    ],
+    "total_ops": 20700,
+    "total_merges": 23046,
+    "total_duplicates": 5148,
+    "divergences": 0,
+    "algebraic_checks": 180,
+    "algebraic_failures": 0,
+    "pass_rate_pct": 100.0
+  },
+  "scaling_benchmarks": {
+    "merge_scaling": [
+      {
+        "target_W": 400,
+        "actual_W": 442,
+        "merged_N": 401,
+        "baseline_ms_mean": 16.093,
+        "baseline_ms_std": 3.395,
+        "indexed_ms_mean": 0.65,
+        "indexed_ms_std": 0.208,
+        "speedup": 24.77
+      },
+      {
+        "target_W": 800,
+        "actual_W": 882,
+        "merged_N": 801,
+        "baseline_ms_mean": 166.281,
+        "baseline_ms_std": 26.224,
+        "indexed_ms_mean": 1.301,
+        "indexed_ms_std": 0.318,
+        "speedup": 127.8
+      },
+      {
+        "target_W": 1200,
+        "actual_W": 1322,
+        "merged_N": 1201,
+        "baseline_ms_mean": 495.506,
+        "baseline_ms_std": 23.411,
+        "indexed_ms_mean": 1.709,
+        "indexed_ms_std": 0.067,
+        "speedup": 289.99
+      },
+      {
+        "target_W": 2000,
+        "actual_W": 2202,
+        "merged_N": 2001,
+        "baseline_ms_mean": 2689.82,
+        "baseline_ms_std": 269.802,
+        "indexed_ms_mean": 3.32,
+        "indexed_ms_std": 0.491,
+        "speedup": 810.27
+      },
+      {
+        "target_W": 3000,
+        "actual_W": 3302,
+        "merged_N": 3001,
+        "baseline_ms_mean": 8684.578,
+        "baseline_ms_std": 474.141,
+        "indexed_ms_mean": 5.213,
+        "indexed_ms_std": 0.66,
+        "speedup": 1665.82
+      },
+      {
+        "target_W": 4000,
+        "actual_W": 4402,
+        "merged_N": 4001,
+        "baseline_ms_mean": 20690.645,
+        "baseline_ms_std": 522.522,
+        "indexed_ms_mean": 7.207,
+        "indexed_ms_std": 0.143,
+        "speedup": 2870.82
+      }
+    ],
+    "indexed_large_scaling": [
+      {
+        "target_W": 4000,
+        "actual_W": 4402,
+        "merged_N": 4001,
+        "indexed_ms_mean": 7.924,
+        "indexed_ms_std": 1.374
+      },
+      {
+        "target_W": 8000,
+        "actual_W": 8802,
+        "merged_N": 8001,
+        "indexed_ms_mean": 18.188,
+        "indexed_ms_std": 4.246
+      },
+      {
+        "target_W": 12000,
+        "actual_W": 13202,
+        "merged_N": 12001,
+        "indexed_ms_mean": 24.273,
+        "indexed_ms_std": 1.205
+      },
+      {
+        "target_W": 16000,
+        "actual_W": 17602,
+        "merged_N": 16001,
+        "indexed_ms_mean": 43.558,
+        "indexed_ms_std": 16.755
+      }
+    ],
+    "op_scaling": [
+      {
+        "N": 500,
+        "insert_local_ms": 0.0749,
+        "visibility_ms": 0.0576,
+        "reverse_lookup_ms": 0.0138,
+        "paste200_ms": 4.39
+      },
+      {
+        "N": 1000,
+        "insert_local_ms": 0.1393,
+        "visibility_ms": 0.1065,
+        "reverse_lookup_ms": 0.025,
+        "paste200_ms": 5.75
+      },
+      {
+        "N": 2000,
+        "insert_local_ms": 0.3278,
+        "visibility_ms": 0.2081,
+        "reverse_lookup_ms": 0.0453,
+        "paste200_ms": 12.33
+      },
+      {
+        "N": 4000,
+        "insert_local_ms": 0.5567,
+        "visibility_ms": 0.4562,
+        "reverse_lookup_ms": 0.1135,
+        "paste200_ms": 19.46
+      },
+      {
+        "N": 8000,
+        "insert_local_ms": 1.1043,
+        "visibility_ms": 0.8135,
+        "reverse_lookup_ms": 0.1838,
+        "paste200_ms": 37.97
+      }
+    ],
+    "paste_k_scaling": [
+      {
+        "base_N": 2000,
+        "k": 50,
+        "paste_ms": 3.34
+      },
+      {
+        "base_N": 2000,
+        "k": 100,
+        "paste_ms": 5.49
+      },
+      {
+        "base_N": 2000,
+        "k": 200,
+        "paste_ms": 12.18
+      },
+      {
+        "base_N": 2000,
+        "k": 400,
+        "paste_ms": 19.5
+      },
+      {
+        "base_N": 2000,
+        "k": 800,
+        "paste_ms": 37.65
+      },
+      {
+        "base_N": 2000,
+        "k": 1600,
+        "paste_ms": 74.35
+      }
+    ]
+  },
+  "serialization_and_tombstones": {
+    "encoding_comparison": [
+      {
+        "N_atoms": 1001,
+        "del_ratio": 0.2,
+        "visible_chars": 666,
+        "plain_utf8_bytes": 666,
+        "unmapped_uuid_bytes": 45878,
+        "mapped_fixed_bytes": 18823,
+        "compact_varint_bytes": 10344,
+        "reduction_vs_unmapped_pct": 77.5,
+        "reduction_vs_fixed_pct": 45.0,
+        "overhead_vs_plain_x": 15.53
+      },
+      {
+        "N_atoms": 1001,
+        "del_ratio": 0.5,
+        "visible_chars": 334,
+        "plain_utf8_bytes": 334,
+        "unmapped_uuid_bytes": 45712,
+        "mapped_fixed_bytes": 18491,
+        "compact_varint_bytes": 9986,
+        "reduction_vs_unmapped_pct": 78.2,
+        "reduction_vs_fixed_pct": 46.0,
+        "overhead_vs_plain_x": 29.9
+      },
+      {
+        "N_atoms": 5001,
+        "del_ratio": 0.2,
+        "visible_chars": 3334,
+        "plain_utf8_bytes": 3334,
+        "unmapped_uuid_bytes": 229212,
+        "mapped_fixed_bytes": 93491,
+        "compact_varint_bytes": 53015,
+        "reduction_vs_unmapped_pct": 76.9,
+        "reduction_vs_fixed_pct": 43.3,
+        "overhead_vs_plain_x": 15.9
+      },
+      {
+        "N_atoms": 5001,
+        "del_ratio": 0.5,
+        "visible_chars": 1666,
+        "plain_utf8_bytes": 1666,
+        "unmapped_uuid_bytes": 228378,
+        "mapped_fixed_bytes": 91823,
+        "compact_varint_bytes": 51305,
+        "reduction_vs_unmapped_pct": 77.5,
+        "reduction_vs_fixed_pct": 44.1,
+        "overhead_vs_plain_x": 30.8
+      },
+      {
+        "N_atoms": 10001,
+        "del_ratio": 0.2,
+        "visible_chars": 6666,
+        "plain_utf8_bytes": 6666,
+        "unmapped_uuid_bytes": 458378,
+        "mapped_fixed_bytes": 186823,
+        "compact_varint_bytes": 106349,
+        "reduction_vs_unmapped_pct": 76.8,
+        "reduction_vs_fixed_pct": 43.1,
+        "overhead_vs_plain_x": 15.95
+      },
+      {
+        "N_atoms": 10001,
+        "del_ratio": 0.5,
+        "visible_chars": 3334,
+        "plain_utf8_bytes": 3334,
+        "unmapped_uuid_bytes": 456712,
+        "mapped_fixed_bytes": 183491,
+        "compact_varint_bytes": 102976,
+        "reduction_vs_unmapped_pct": 77.5,
+        "reduction_vs_fixed_pct": 43.9,
+        "overhead_vs_plain_x": 30.89
+      }
+    ],
+    "tombstone_churn": [
+      {
+        "churn_cycles": 0,
+        "history_atoms": 501,
+        "visible_chars": 500,
+        "tombstone_share_pct": 0.0,
+        "compact_kb": 5.04,
+        "visibility_ms": 0.074
+      },
+      {
+        "churn_cycles": 500,
+        "history_atoms": 1501,
+        "visible_chars": 500,
+        "tombstone_share_pct": 66.7,
+        "compact_kb": 14.65,
+        "visibility_ms": 0.155
+      },
+      {
+        "churn_cycles": 1000,
+        "history_atoms": 2501,
+        "visible_chars": 500,
+        "tombstone_share_pct": 80.0,
+        "compact_kb": 24.35,
+        "visibility_ms": 0.422
+      },
+      {
+        "churn_cycles": 2000,
+        "history_atoms": 4501,
+        "visible_chars": 500,
+        "tombstone_share_pct": 88.9,
+        "compact_kb": 43.84,
+        "visibility_ms": 0.504
+      },
+      {
+        "churn_cycles": 3500,
+        "history_atoms": 7501,
+        "visible_chars": 500,
+        "tombstone_share_pct": 93.3,
+        "compact_kb": 73.13,
+        "visibility_ms": 0.629
+      },
+      {
+        "churn_cycles": 5000,
+        "history_atoms": 10501,
+        "visible_chars": 500,
+        "tombstone_share_pct": 95.2,
+        "compact_kb": 102.43,
+        "visibility_ms": 1.052
+      }
+    ]
+  }
+}
