@@ -91,10 +91,30 @@
 
 强最终一致性（Strong Eventual Consistency，SEC）\cite{shapiro2011conf}要求所有收到相同更新集合的副本无条件收敛到等价状态，涵盖因果前驱一致与结果收敛，但不必然承诺操作意图一致。本文据此划定能力边界：\textbf{严格保证完整副本状态与确定性视图的 SEC 收敛性}（第~\ref{subsec:convergence} 节），并在入口校验约束下\textbf{保证因果前驱完整性与祖先先序性}（缺失父原子的残缺状态在集成前即被拒绝）；显式放弃操作意图一致性，并发删插交错时接受固定定序规则产生的确定性重排（第~\ref{subsec:counterexample} 节）。
 
-序列类是协同编辑的核心：WOOT\cite{oster2006}以显式前后邻接关系组织字符，Treedoc\cite{preguica2009}与 Logoot\cite{weiss2009}用稠密路径或数字标识符分配位置键，RGA\cite{roh2011}基于单向链表与时间戳全序实现高局部性插入，Yjs\cite{nicolaescu2016}以 YATA 算法平衡性能与正确性，Automerge\cite{kleppmann2017}把 CRDT 语义推广到 JSON 文档。Kleppmann 等\cite{kleppmann2019}形式化揭示了传统序列 CRDT 的文本交错异常，Fugue\cite{weidner2025}提出最大化非交错算法，Eg-walker\cite{gentle2025}通过仅在并发冲突区重放事件图降低历史存储膨胀，文献\parencite{attiya2016}的复杂度下界则说明位置维护的对数级开销一般难以避免。因果树可看作序列 CRDT 的特例：它把“谁插在谁后面”直接编码为因果边而不预分配稠密键，因而天然支持嵌套与区间结构。Baboulevitch\cite{baboulevitch2018}系统总结并开源了因果树向实用化状态复制 CRDT 演进的三项工程机制，表~\ref{tab:transformations} 概括了它们相对经典因果树的形式化收益与代价。
+序列类是协同编辑的核心：WOOT\cite{oster2006}以显式前后邻接关系组织字符，Treedoc\cite{preguica2009}与 Logoot\cite{weiss2009}用稠密路径或数字标识符分配位置键，RGA\cite{roh2011}基于单向链表与时间戳全序实现高局部性插入，Yjs\cite{nicolaescu2016}以 YATA 算法平衡性能与正确性，Automerge\cite{kleppmann2017}把 CRDT 语义推广到 JSON 文档。Kleppmann 等\cite{kleppmann2019}形式化揭示了传统序列 CRDT 的文本交错异常，Fugue\cite{weidner2025}提出最大化非交错算法，Eg-walker\cite{gentle2025}通过仅在并发冲突区重放事件图降低历史存储膨胀，文献\parencite{attiya2016}的复杂度下界则说明位置维护的对数级开销一般难以避免。因果树可看作序列 CRDT 的特例：它把“谁插在谁后面”直接编码为因果边而不预分配稠密键，因而天然支持嵌套与区间结构。表~\ref{tab:comparison} 对比了几类典型协同编辑方案，表~\ref{tab:transformations} 则概括了文献\parencite{baboulevitch2018}相对经典因果树\cite{grishchenko2010}所采用的三项工程化机制及其形式化收益与代价。
 
 \begin{table}[htbp]
-  \caption{相对经典因果树的三项实用化工程机制、形式化权衡与本文边界}
+  \caption{典型协同编辑方案对比}
+  \label{tab:comparison}
+  \begin{yptablebody}
+    \begin{tabularx}{\linewidth}{l>{\hsize=1.18\hsize\raggedright\arraybackslash}Xc>{\hsize=0.84\hsize\raggedright\arraybackslash}X>{\hsize=0.98\hsize\raggedright\arraybackslash}X}
+      \toprule
+      \multicolumn{1}{c}{\textbf{方案}} & \multicolumn{1}{c}{\textbf{一致性维护方式}} & \textbf{合并协调中心} & \multicolumn{1}{c}{\textbf{元数据开销}} & \multicolumn{1}{c}{\textbf{结构化内容支持}} \\
+      \midrule
+      OT\parencite{ellis1989,sun1998,he2018} & 服务端转换并发操作 & 必需 & 低（仅操作） & 需逐类设计转换函数 \\
+      AST\parencite{he2018} & 操作携带文档地址 & 必需 & 中（含逆操作） & 较弱 \\
+      序列 CRDT\parencite{oster2006,preguica2009,weiss2009,roh2011,nicolaescu2016,weidner2025} & 位置标识或局部链表全序 & 无需 & 中（部分可事件图压缩\cite{gentle2025}） & 一维序列 \\
+      经典因果树\parencite{grishchenko2010} & 因果边＋知晓向量＋前序定序 & 无需 & 高（长标识＋向量） & 树形文本/超文本 \\
+      本文剖析与优化系统 & 因果树＋站点映射＋优先级＋倍增索引 & 无需（可用云中继） & 中高（Varint 变长压缩） & 文本（已实证）与图形扩展 \\
+      \bottomrule
+    \end{tabularx}
+    \tablenote{元数据开销指随文档长期保存的额外历史字段量级；本文方案允许以云存储作无状态状态包中继，但合并层不依赖协调中心。}
+    \tablesource{据文献\parencite{ellis1989,sun1998,he2018,oster2006,preguica2009,weiss2009,roh2011,nicolaescu2016,weidner2025,gentle2025,grishchenko2010,baboulevitch2018}及本文分析整理。}
+  \end{yptablebody}
+\end{table}
+
+\begin{table}[htbp]
+  \caption{相对经典因果树的三项实用化工程机制及形式化权衡}
   \label{tab:transformations}
   \begin{yptablebody}
     \begin{tabularx}{\linewidth}{>{\hsize=0.75\hsize\raggedright\arraybackslash}X>{\hsize=1.10\hsize\raggedright\arraybackslash}X>{\hsize=1.15\hsize\raggedright\arraybackslash}X}
@@ -153,13 +173,13 @@
   \item \textbf{祖先先序性}：任意非根原子的父原子 $\mathrm{cause}(a)$ 在 $\mathcal{A}$ 中的下标严格小于自身；
   \item \textbf{因果块连续性}：任意原子及其全体后代在 $\mathcal{A}$ 中构成连续子区间，称因果块 $\mathrm{block}(a)$；
   \item \textbf{兄弟严格降序}：同父不同兄弟 $a_1 \neq a_2$ 按三元组 $(\mathrm{priority}, t, s)$ 的\textbf{严格字典序降序}排列：
-  \begin{equation}
-    a_1 \prec_{\mathrm{sib}} a_2 \iff \bigl(\mathrm{prio}(a_1),\, t(a_1),\, s(a_1)\bigr) >_{\mathrm{lex}} \bigl(\mathrm{prio}(a_2),\, t(a_2),\, s(a_2)\bigr)\text{，}
-    \label{eq:sibling-order}
-  \end{equation}
+  %\begin{equation}
+  %  a_1 \prec_{\mathrm{sib}} a_2 \iff \bigl(\mathrm{prio}(a_1),\, t(a_1),\, s(a_1)\bigr) >_{\mathrm{lex}} \bigl(\mathrm{prio}(a_2),\, t(a_2),\, s(a_2)\bigr)
+  %  \label{eq:sibling-order}
+  %\end{equation}
   即优先级高者、同级下时间戳较大者（较晚发生）、时间戳亦相同时站点号较大者依次优先。
 \end{enumerate}
-同一站点原子的时间戳随序号严格递增（$i_1 < i_2 \Rightarrow t(s, i_1) < t(s, i_2)$），不同站点的 $s$ 互异，故三元组在同父兄弟上两两不等而构成严格全序，由前序不变式与式~\eqref{eq:sibling-order} 唯一确定的排列即\textbf{规范线性序}。图~\ref{fig:tree-order} 中根节点下 \texttt{b1} 先于 \texttt{a1}（站点降序），\texttt{a1} 下 \texttt{a2} 先于 \texttt{c1}（时间戳降序），线性序为 $\text{根} \to \texttt{b1} \to \texttt{a1} \to \texttt{a2} \to \texttt{c1}$。
+\qquad 同一站点原子的时间戳随序号严格递增（$i_1 < i_2 \Rightarrow t(s, i_1) < t(s, i_2)$），不同站点的 $s$ 互异，故三元组在同父兄弟上两两不等而构成严格全序，由前序不变式与式~\eqref{eq:sibling-order} 唯一确定的排列即\textbf{规范线性序}。图~\ref{fig:tree-order} 中根节点下 \texttt{b1} 先于 \texttt{a1}（站点降序），\texttt{a1} 下 \texttt{a2} 先于 \texttt{c1}（时间戳降序），线性序为 $\text{根} \to \texttt{b1} \to \texttt{a1} \to \texttt{a2} \to \texttt{c1}$。
 
 \begin{figure}[htbp]
   \centering
