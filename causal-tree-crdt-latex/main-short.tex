@@ -71,7 +71,7 @@
 
 % 摘要与关键词
 \begin{cnabstract}
-多端协同编辑要求在无协调中心、网络频繁分区的条件下使各副本最终收敛到同一文档状态。操作转换依赖中心服务器全序与逐类转换函数，难以支撑去中心化拓扑与长期离线编辑；无冲突复制数据类型（CRDT）以可交换、可结合、可幂等的合并替代转换函数，但因果树在工程化落地中仍存在理论前提不完备、合并退化与语义边界不清等问题。本文在继承开源因果树工程机制的基础上，补全兄弟严格全序、同站点时间戳单调与注册键不可变等公理前提，增补因果闭合引理，将收敛性证明推广至完整副本状态与确定性可见视图的强最终一致性，并以最小反例界定不保操作意图一致性的语义边界。在独立搭建的 Python 3.13 实验台上，4 类拓扑、60 轮随机分区与乱序压测实现零发散；合并入口的瞬态倍增 LCA 索引将双端合并降至 $O(W\log W)$，$W=4\,402$ 时纯归并耗时较 $O(W^3)$ 基线加速 $3\,160.4\times$（不含校验）；紧凑变长编码较未映射基线缩减 $77.2\%$--$78.5\%$，但 5\,000 轮替换后非可见历史占比达 $95.2\%$，表明墓碑回收仍是走向生产的主要制约。
+多端协同编辑要求在无协调中心、网络频繁分区的条件下使各副本最终收敛到同一文档状态。操作转换依赖中心服务器全序与逐类转换函数，难以支撑去中心化拓扑与长期离线编辑；无冲突复制数据类型（CRDT）以可交换、可结合、可幂等的合并替代转换函数，但因果树在工程化落地中仍存在理论前提不完备、合并退化与语义边界不清等问题。本文在继承开源因果树工程机制的基础上，补全兄弟严格全序、同站点时间戳单调与注册键不可变等公理前提，增补因果闭合引理，将收敛性证明推广至完整副本状态与确定性可见视图的强最终一致性，并以最小反例界定不保操作意图一致性的语义边界。
 \end{cnabstract}
 
 \cnkeywords{协同编辑；无冲突复制数据类型；因果树；状态复制；冲突消解}
@@ -173,13 +173,13 @@
   \item \textbf{祖先先序性}：任意非根原子的父原子 $\mathrm{cause}(a)$ 在 $\mathcal{A}$ 中的下标严格小于自身；
   \item \textbf{因果块连续性}：任意原子及其全体后代在 $\mathcal{A}$ 中构成连续子区间，称因果块 $\mathrm{block}(a)$；
   \item \textbf{兄弟严格降序}：同父不同兄弟 $a_1 \neq a_2$ 按三元组 $(\mathrm{priority}, t, s)$ 的\textbf{严格字典序降序}排列：
-  %\begin{equation}
-  %  a_1 \prec_{\mathrm{sib}} a_2 \iff \bigl(\mathrm{prio}(a_1),\, t(a_1),\, s(a_1)\bigr) >_{\mathrm{lex}} \bigl(\mathrm{prio}(a_2),\, t(a_2),\, s(a_2)\bigr)
-  %  \label{eq:sibling-order}
-  %\end{equation}
+  \begin{equation}
+    a_1 \prec_{\mathrm{sib}} a_2 \iff \bigl(\mathrm{prio}(a_1),\, t(a_1),\, s(a_1)\bigr) >_{\mathrm{lex}} \bigl(\mathrm{prio}(a_2),\, t(a_2),\, s(a_2)\bigr)
+    \label{eq:sibling-order}
+  \end{equation}
   即优先级高者、同级下时间戳较大者（较晚发生）、时间戳亦相同时站点号较大者依次优先。
 \end{enumerate}
-\qquad 同一站点原子的时间戳随序号严格递增（$i_1 < i_2 \Rightarrow t(s, i_1) < t(s, i_2)$），不同站点的 $s$ 互异，故三元组在同父兄弟上两两不等而构成严格全序，由前序不变式与式~\eqref{eq:sibling-order} 唯一确定的排列即\textbf{规范线性序}。图~\ref{fig:tree-order} 中根节点下 \texttt{b1} 先于 \texttt{a1}（站点降序），\texttt{a1} 下 \texttt{a2} 先于 \texttt{c1}（时间戳降序），线性序为 $\text{根} \to \texttt{b1} \to \texttt{a1} \to \texttt{a2} \to \texttt{c1}$。
+同一站点原子的时间戳随序号严格递增（$i_1 < i_2 \Rightarrow t(s, i_1) < t(s, i_2)$），不同站点的 $s$ 互异，故三元组在同父兄弟上两两不等而构成严格全序，由前序不变式与式~\eqref{eq:sibling-order} 唯一确定的排列即\textbf{规范线性序}。图~\ref{fig:tree-order} 中根节点下 \texttt{b1} 先于 \texttt{a1}（站点降序），\texttt{a1} 下 \texttt{a2} 先于 \texttt{c1}（时间戳降序），线性序为 $\text{根} \to \texttt{b1} \to \texttt{a1} \to \texttt{a2} \to \texttt{c1}$。
 
 \begin{figure}[htbp]
   \centering
